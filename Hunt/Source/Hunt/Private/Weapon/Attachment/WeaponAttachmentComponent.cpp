@@ -69,15 +69,14 @@ bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 
 USceneComponent* UWeaponAttachmentComponent::FindParentMesh(const UAttachmentDefinition* Attachment, FName SocketName) const
 {
-	// 하위 부착물은 필수 부품 메시(예: 핸드가드)에 같은 소켓이 있으면 거기에, 없으면 총 메시에 붙는다
+	// 필수 부품 메시(예: 총몸의 핸드가드 소켓, 핸드가드의 하부 소켓)에 같은 소켓이 있으면 거기에, 없으면 총 메시에 붙는다.
+	// 필수 부품도 먼저 단 다른 필수 부품에 붙을 수 있다(자기 메시는 제외)
 	const AHuntWeapon* Weapon = GetOwner<AHuntWeapon>();
 	USceneComponent* Parent = Weapon->GetMesh();
-	if (!Weapon->Definition->IsRequiredSlot(Attachment->Slot))
+	UStaticMeshComponent* PartMesh = FindRequiredPartSocketMesh(SocketName);
+	if (PartMesh && PartMesh != AttachmentMeshes.FindRef(Attachment->Slot))
 	{
-		if (UStaticMeshComponent* PartMesh = FindRequiredPartSocketMesh(SocketName))
-		{
-			Parent = PartMesh;
-		}
+		Parent = PartMesh;
 	}
 	return Parent->DoesSocketExist(SocketName) ? Parent : nullptr;
 }

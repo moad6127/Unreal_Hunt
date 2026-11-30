@@ -226,15 +226,16 @@ void UHuntAnimInstance::UpdatePlantTimes()
 void UHuntAnimInstance::UpdateFootLock(float DeltaSeconds)
 {
 	// 제자리 회전 중이나 하체 전환 중에는 애니메이션이 발을 옮기므로 고정하지 않는다
-	// 마지막 한 걸음 클립 중에는 애니메이션이 발과 몸을 옮긴다. 이동 입력이 들어오거나 점프하면 바로 끊는다(슬롯 몽타주가 점프 스테이트를 덮는다)
+	// 마지막 한 걸음 클립 중에는 애니메이션이 발과 몸을 옮긴다. 이동 입력이 들어오거나 점프·웅크리면 바로 끊는다(슬롯 몽타주가 점프·웅크리기를 덮는다)
 	const bool bLegTransition = ShootingLegsAlpha > 0.f && ShootingLegsAlpha < 1.f;
 	const bool bCrossedStop = CrossedStopMontage && Montage_IsActive(CrossedStopMontage);
 	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	if (bCrossedStop && (!Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling()))
+	if (bCrossedStop && (!Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling() || Character->bIsCrouched))
 	{
 		Montage_Stop(0.2f, CrossedStopMontage);
 	}
-	const bool bStanding = !bShouldMove && !bIsFalling && TurnDirection == 0 && !bLegTransition && !bCrossedStop;
+	// 웅크린 발은 서 있는 발 높이(StandingFootZ)와 달라 고정하지 않는다
+	const bool bStanding = !bShouldMove && !bIsFalling && !bIsCrouched && TurnDirection == 0 && !bLegTransition && !bCrossedStop;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		UpdateFootLockSide(Side, bStanding, DeltaSeconds);
@@ -321,7 +322,9 @@ void UHuntAnimInstance::UpdateShouldMove()
 	const bool bWantsMove = GroundSpeed > 3.f && (bHasMovementInput || GroundSpeed > Character->GetStopBrakeSpeed());
 	const bool bWasClipActive = bCrossedStopActive;
 	bCrossedStopActive = CrossedStopMontage && Montage_IsActive(CrossedStopMontage) && Montage_GetPosition(CrossedStopMontage) < CrossedStopEndTime;
-	if (bShouldMove && !bCrossedStopActive && ((!bHasMovementInput && TryPlayJogStop()) || (!bWantsMove && TryPlayCrossedStop())))
+	// 멈춤 클립은 서 있는 걸음용이라 웅크린 동안은 쓰지 않는다
+	bIsCrouched = Character->bIsCrouched;
+	if (bShouldMove && !bIsCrouched && !bCrossedStopActive &&((!bHasMovementInput && TryPlayJogStop()) || (!bWantsMove && TryPlayCrossedStop())))
 	{
 		bCrossedStopActive = true;
 	}
@@ -604,11 +607,9 @@ float UHuntAnimInstance::GetMoveYawOffset() const
 
 void UHuntAnimInstance::AdvanceTurnTimers(float DeltaSeconds)
 {
-	if (TurnDirection != 0)
-	{
-		const float Lag = FMath::Clamp(FMath::GetRangePct(TurnStartAngle, MaxRootYawOffset, FMath::Abs(RootYawOffset)), 0.f, 1.f);
-		TurnTime += DeltaSeconds * FMath::Lerp(1.f, MaxTurnPlayRate, Lag);
-	}
+	// 회전이 끝난 뒤(TurnDirection = 0)에도 시간을 흘려, Idle로 블렌드되는 동안 나가는 회전 포즈가 발을 든 채 멈추지 않게 한다. 0으로 되돌리는 건 TryStartTurn
+	const float Lag = TurnDirection != 0 ? FMath::Clamp(FMath::GetRangePct(TurnStartAngle, MaxRootYawOffset, FMath::Abs(RootYawOffset)), 0.f, 1.f) : 0.f;
+	TurnTime += DeltaSeconds * FMath::Lerp(1.f, MaxTurnPlayRate, Lag);
 	TurnCooldown = FMath::Max(0.f, TurnCooldown - DeltaSeconds);
 }
 

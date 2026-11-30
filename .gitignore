@@ -22,3 +22,12 @@ SourceArt
 *.suo
 *.xcodeproj
 *.xcworkspace
+
+# Content는 우리가 만드는 폴더만 올린다. 마켓·Fab 에셋(Asset, Fab, 에셋 팩 폴더)은 라이선스상 원본 공개 배포 금지라 자동 제외
+# 새 최상위 폴더를 만들면 아래 목록에 추가할 것
+Hunt/Content/*
+!Hunt/Content/Blueprints/
+!Hunt/Content/Data/
+!Hunt/Content/Input/
+!Hunt/Content/Map/
+!Hunt/Content/Python/

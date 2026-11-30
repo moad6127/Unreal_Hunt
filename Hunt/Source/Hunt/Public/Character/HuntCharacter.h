@@ -71,6 +71,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void NotifyControllerChanged() override;
+	// 캡슐 높이가 한 프레임에 바뀌므로 캡슐 기준 카메라 위치를 그만큼 옮겨 시점이 튀지 않게 한다
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> FirstPersonCamera;
 
@@ -111,6 +114,10 @@ protected:
 	// 누르고 있는 동안 질주
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SprintAction;
+
+	// 누를 때마다 웅크리기·일어서기
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> CrouchAction;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> FireAction;
@@ -153,6 +160,9 @@ private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void ToggleRun();
+	void ToggleCrouch();
+	// 웅크린 채 누르면 일어서기만 한다
+	void JumpOrStandUp();
 	void StartSprint();
 	void StopSprint();
 	void StartFire();

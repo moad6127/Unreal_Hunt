@@ -82,6 +82,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	bool bIsFalling = false;
 
+	// 웅크린 상태(ACharacter::bIsCrouched, 복제됨). ABP가 대기·회전·걷기 다리를 ALS 웅크리기(CLF)로 바꾸고, 멈춤 클립·발 고정은 쓰지 않는다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
+	bool bIsCrouched = false;
+
 	// 착지 후 지난 시간(초). ABP가 착지 회복 애디티브(MM_Rifle_Jump_RecoveryAdditive)를 이 시간으로 재생한다. 처음엔 클립 끝 너머라 효과 없음
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float LandRecoveryTime = 10.f;

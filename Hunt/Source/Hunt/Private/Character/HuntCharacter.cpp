@@ -67,6 +67,8 @@ namespace
 	constexpr float MinLeadOverPelvis = 40.f;
 	// 머리 위치를 따라가는 속도. 낮을수록 흔들림이 줄고 반응이 느려진다 (0 = 즉시)
 	constexpr float CameraFollowSpeed = 15.f;
+	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다
+	constexpr float CrouchSpeed = 150.f;
 	// 총 킥이 목표 위치로 튀어 나가는 속도. 높을수록 한 발이 날카롭게 튄다
 	constexpr float KickSnapSpeed = 30.f;
 	// 무기 흔들림: 시선 회전 속도(도/초)에 곱해 총을 반대로 기울이는 비율
@@ -178,6 +180,26 @@ void AHuntCharacter::SetupMovement()
 	Movement->GroundFriction = 4.f;
 	// 키를 뗐을 때의 제동(엔진 기본 마찰 ×2)을 줄여 한 번에 서지 않고 조깅 약 0.4초, 걷기 약 0.25초에 걸쳐 멈춘다
 	Movement->BrakingFrictionFactor = 0.5f;
+	Movement->NavAgentProps.bCanCrouch = true;
+	// ALS 캐릭터의 웅크린 캡슐 높이
+	Movement->SetCrouchedHalfHeight(60.f);
+}
+
+void AHuntCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	// 조깅·질주 중이어도 바로 웅크린 속도로(평소처럼 천천히 줄이면 그동안 서서 뛰는 걸음이 나온다)
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->MaxWalkSpeed = FMath::Min(Movement->MaxWalkSpeed, CrouchSpeed);
+	Movement->MaxWalkSpeedCrouched = Movement->MaxWalkSpeed;
+	// 캡슐 중심이 내려간 만큼 캡슐 기준 카메라를 올려 세상 위치를 그대로 둔다. 이후 머리 뼈를 따라 보간으로 내려간다
+	HeadCameraLocation.Z += ScaledHalfHeightAdjust;
+}
+
+void AHuntCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	HeadCameraLocation.Z -= ScaledHalfHeightAdjust;
 }
 
 void AHuntCharacter::BeginPlay()
@@ -372,7 +394,7 @@ const UWeaponDefinition* AHuntCharacter::GetWeaponDefinition() const
 
 bool AHuntCharacter::CanSprint(float Angle) const
 {
-	return Stance != EHuntWeaponStance::Aiming && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
+	return Stance != EHuntWeaponStance::Aiming && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
 }
 
 float AHuntCharacter::GetCurrentSpread() const
@@ -422,7 +444,8 @@ void AHuntCharacter::UpdateStance(float DeltaSeconds)
 			bFireAfterRaise = false;
 		}
 	}
-	const bool bLowering = Stance == EHuntWeaponStance::Relaxed;
+	// 웅크리면 대기 자세 대신 준비 자세: 총을 내린 대기 자세는 왼팔이 올라온 무릎을 뚫는다(모든 총 공통)
+	const bool bLowering = Stance == EHuntWeaponStance::Relaxed && !bIsCrouched;
 	RelaxedAlpha = FMath::FInterpConstantTo(RelaxedAlpha, bLowering ? 1.f : 0.f, DeltaSeconds, 1.f / (bLowering ? LowerTime : RaiseTime));
 }
 
@@ -491,6 +514,8 @@ void AHuntCharacter::UpdateMovementSpeed(float DeltaSeconds)
 	const float Angle = GetInputAngle(InputDirection);
 	const float DirectionScale = GetDirectionSpeedScale(Angle);
 	ApproachMaxWalkSpeed(GetBaseSpeed(Angle) * DirectionScale, DeltaSeconds);
+	// 웅크린 동안 이동 컴포넌트는 MaxWalkSpeedCrouched를 쓴다
+	Movement->MaxWalkSpeedCrouched = Movement->MaxWalkSpeed;
 
 	// 최대 속도가 걷기와 조깅의 중간을 넘으면 조깅 걸음. 감속 중에는 최대 속도가 천천히 내려오므로 중간쯤에서 걷기로 바뀐다
 	bRunGait = Movement->MaxWalkSpeed > (WalkSpeed + RunSpeed) * 0.5f * DirectionScale;
@@ -512,6 +537,10 @@ float AHuntCharacter::GetBaseSpeed(float Angle) const
 {
 	// 조준 중에는 걷기만(걷기 애니메이션 샘플 속도보다 느리면 제자리 걸음처럼 보인다), 질주는 정면 쪽으로 갈 때만
 	// 벽에 막혀 총을 내리면 질주하지 않는다(질주 상체 자세 위에 내린 자세가 겹치면 팔이 꺾인다)
+	if (bIsCrouched)
+	{
+		return CrouchSpeed;
+	}
 	if (Stance == EHuntWeaponStance::Aiming)
 	{
 		return WalkSpeed;
@@ -845,7 +874,8 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	UEnhancedInputComponent* EnhancedInput = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
 	EnhancedInput->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AHuntCharacter::Move);
 	EnhancedInput->BindAction(LookAction, ETriggerEvent::Triggered, this, &AHuntCharacter::Look);
-	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &AHuntCharacter::JumpOrStandUp);
+	EnhancedInput->BindAction(CrouchAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleCrouch);
 	EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	EnhancedInput->BindAction(RunAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleRun);
 	EnhancedInput->BindAction(SprintAction, ETriggerEvent::Started, this, &AHuntCharacter::StartSprint);
@@ -878,6 +908,29 @@ void AHuntCharacter::Look(const FInputActionValue& Value)
 void AHuntCharacter::ToggleRun()
 {
 	bRunning = !bRunning;
+}
+
+void AHuntCharacter::ToggleCrouch()
+{
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	// 공중에서는 캡슐이 바닥이 아니라 중심 기준으로 줄어 메시·카메라가 한 번에 튄다. 웅크리기는 땅에서만
+	else if (!GetCharacterMovement()->IsFalling())
+	{
+		Crouch();
+	}
+}
+
+void AHuntCharacter::JumpOrStandUp()
+{
+	if (bIsCrouched)
+	{
+		UnCrouch();
+		return;
+	}
+	Jump();
 }
 
 void AHuntCharacter::StartSprint()

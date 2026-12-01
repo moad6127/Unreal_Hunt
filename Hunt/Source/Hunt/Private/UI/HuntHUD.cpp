@@ -8,10 +8,13 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
+#include "Blueprint/UserWidget.h"
 
 void AHuntHUD::DrawHUD()
 {
 	Super::DrawHUD();
+
+	CreateOverlayWidget();
 
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetOwningPawn());
 	const AHuntWeapon* Weapon = Character ? Character->GetEquippedWeapon() : nullptr;
@@ -39,6 +42,16 @@ void AHuntHUD::DrawHUD()
 	DrawCrosshairPiece(Definition->CrosshairRight, Center + FVector2D(Offset, 0.f), Opacity);
 	DrawCrosshairPiece(Definition->CrosshairTop, Center + FVector2D(0.f, -Offset), Opacity);
 	DrawCrosshairPiece(Definition->CrosshairBottom, Center + FVector2D(0.f, Offset), Opacity);
+}
+
+void AHuntHUD::CreateOverlayWidget()
+{
+	if (OverlayWidget || !OverlayWidgetClass || !GetOwningPawn())
+	{
+		return;
+	}
+	OverlayWidget = CreateWidget<UUserWidget>(PlayerOwner, OverlayWidgetClass);
+	OverlayWidget->AddToViewport();
 }
 
 void AHuntHUD::DrawCrosshairPiece(UTexture2D* Texture, const FVector2D& Center, float Opacity)

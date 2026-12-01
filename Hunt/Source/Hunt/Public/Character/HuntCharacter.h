@@ -13,6 +13,10 @@ class UStaticMeshComponent;
 class UWeaponDefinition;
 class UAnimInstance;
 struct FInputActionValue;
+class UHuntInteractableComponent;
+
+// 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntInteractFocusChangedSignature, UHuntInteractableComponent*, Interactable);
 
 // 총 자세. Relaxed = 총 내림(기본), Ready = 허리 사격 자세, Aiming = 조준
 enum class EHuntWeaponStance : uint8
@@ -60,6 +64,9 @@ public:
 
 	// 대기(Relaxed) 자세 블렌드(0 = 준비, 1 = 대기). 시작·끝이 부드럽게 감속된다. 1인칭 대기 포즈가 쓴다
 	float GetRelaxedBlend() const { return FMath::SmoothStep(0.f, 1.f, RelaxedAlpha); }
+
+	UPROPERTY(BlueprintAssignable, Category = "Interact")
+	FHuntInteractFocusChangedSignature OnInteractFocusChanged;
 
 	// 발사 반동. Kick만큼 조준선을 RecoilSmoothTime 동안 올리고, 사격을 멈추면 RecoilRecovery 비율만큼 되돌린다
 	void AddRecoil(const FRotator& Kick);
@@ -125,6 +132,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> AimAction;
 
+	// 바라보는 상호작용 대상(UHuntInteractableComponent)을 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> InteractAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float WalkSpeed = 165.f;
 
@@ -169,6 +180,7 @@ private:
 	void StopFire();
 	void StartAim();
 	void StopAim();
+	void Interact();
 	void UpdateWeaponVisibility();
 
 	// 생성자에서 컴포넌트 구성
@@ -225,6 +237,10 @@ private:
 	// 1인칭 팔 (흔들림·킥·조준 정렬)
 	void UpdateWeaponSway(float DeltaSeconds);
 	void UpdateWallBlock(float DeltaSeconds);
+	// 바라보는 상호작용 대상을 FocusedInteractable에 두고, 바뀌면 OnInteractFocusChanged
+	void UpdateInteractFocus();
+	// 카메라 정면 InteractDistance 안에서 처음 맞은 액터의 켜진 상호작용 컴포넌트
+	UHuntInteractableComponent* FindInteractable() const;
 	// 총 자세 전환(준비 유지 시간, 내린 정도)
 	void UpdateStance(float DeltaSeconds);
 	// 내린 채 누른 발사를 총을 다 든 뒤에 쏜다
@@ -284,6 +300,10 @@ private:
 
 	// BP에 정한 팔의 카메라 기준 위치. 조준 정렬은 여기서부터 옮긴다
 	FTransform ArmsBaseTransform = FTransform::Identity;
+
+	// 바라보는 상호작용 대상. 매 틱 UpdateInteractFocus가 정한다
+	UPROPERTY(Transient)
+	TObjectPtr<class UHuntInteractableComponent> FocusedInteractable;
 
 	// 카메라 포스트프로세스에 붙인 레티클 머티리얼 인스턴스
 	UPROPERTY(Transient)

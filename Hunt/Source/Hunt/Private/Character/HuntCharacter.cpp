@@ -16,6 +16,7 @@
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Weapon/WeaponDefinition.h"
+#include "Interaction/HuntInteractableComponent.h"
 
 namespace
 {
@@ -67,6 +68,8 @@ namespace
 	constexpr float MinLeadOverPelvis = 40.f;
 	// 머리 위치를 따라가는 속도. 낮을수록 흔들림이 줄고 반응이 느려진다 (0 = 즉시)
 	constexpr float CameraFollowSpeed = 15.f;
+	// 카메라에서 상호작용 대상을 찾는 거리(cm)
+	constexpr float InteractDistance = 250.f;
 	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다
 	constexpr float CrouchSpeed = 150.f;
 	// 총 킥이 목표 위치로 튀어 나가는 속도. 높을수록 한 발이 날카롭게 튄다
@@ -485,6 +488,7 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	UpdateAimAlpha(DeltaSeconds);
 	UpdateAirSpread(DeltaSeconds);
 	UpdateWallBlock(DeltaSeconds);
+	UpdateInteractFocus();
 	UpdateStance(DeltaSeconds);
 	FireAfterRaise();
 	ApplyRecoil(DeltaSeconds);
@@ -884,6 +888,43 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(FireAction, ETriggerEvent::Completed, this, &AHuntCharacter::StopFire);
 	EnhancedInput->BindAction(AimAction, ETriggerEvent::Started, this, &AHuntCharacter::StartAim);
 	EnhancedInput->BindAction(AimAction, ETriggerEvent::Completed, this, &AHuntCharacter::StopAim);
+	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &AHuntCharacter::Interact);
+}
+
+void AHuntCharacter::Interact()
+{
+	if (FocusedInteractable)
+	{
+		FocusedInteractable->Interact(this);
+	}
+}
+
+void AHuntCharacter::UpdateInteractFocus()
+{
+	UHuntInteractableComponent* Previous = FocusedInteractable;
+	FocusedInteractable = FindInteractable();
+	// shortcut: 바뀔 때만 알려서 오버레이 위젯이 구독하기 전(시작 첫 프레임)부터 보던 대상은 문구가 안 뜬다, 스폰이 대상을 보게 되면 BlueprintPure 게터로 위젯이 구독 직후 한 번 갱신
+	if (FocusedInteractable != Previous)
+	{
+		OnInteractFocusChanged.Broadcast(FocusedInteractable);
+	}
+}
+
+UHuntInteractableComponent* AHuntCharacter::FindInteractable() const
+{
+	const FVector Start = FirstPersonCamera->GetComponentLocation();
+	const FVector End = Start + GetControlRotation().Vector() * InteractDistance;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntInteract), false, this);
+	Params.AddIgnoredActor(EquippedWeapon);
+	Params.AddIgnoredActor(BodyWeapon);
+	FHitResult Hit;
+	// 처음 맞은 것만 본다: 벽 너머 대상은 벽에 막혀 고를 수 없다
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) || !Hit.GetActor())
+	{
+		return nullptr;
+	}
+	UHuntInteractableComponent* Interactable = Hit.GetActor()->FindComponentByClass<UHuntInteractableComponent>();
+	return Interactable && Interactable->bEnabled ? Interactable : nullptr;
 }
 
 void AHuntCharacter::Move(const FInputActionValue& Value)

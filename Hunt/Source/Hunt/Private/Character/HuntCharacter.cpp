@@ -13,13 +13,24 @@
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/Attachment/OpticAttachmentDefinition.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
+#include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Weapon/WeaponDefinition.h"
 #include "Interaction/HuntInteractableComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimSequence.h"
+#include "TimerManager.h"
+#include "Engine/Engine.h"
+
+const FName AHuntCharacter::FirstPersonActionSlot(TEXT("DefaultSlot"));
+const FName AHuntCharacter::ThirdPersonActionSlot(TEXT("UpperBody"));
 
 namespace
 {
+	// 탄 수 화면 디버그 글자의 키(같은 키는 매 틱 덮어쓴다)
+	constexpr int32 AmmoDebugMessageKey = 7101;
 	// 카메라가 따라갈 뼈
 	const FName CameraHeadBone(TEXT("head"));
 	// 조준 시 화면 중앙에 올 총의 가늠자 소켓. 조준하는 동안 팔 전체를 옮겨 이 소켓을 시선 축 위에 둔다
@@ -252,6 +263,7 @@ void AHuntCharacter::EquipDefaultWeapon()
 	BodyWeapon->GetAttachments()->EquipDefaultAttachments();
 	// shortcut: 기본 부착물만 따라 단다, 개조 UI(M3)로 부착물을 바꾸게 되면 1인칭 총과 같이 바꾼다
 	LensWeapon->GetAttachments()->EquipDefaultAttachments();
+	EquippedWeapon->Refill();
 	// 오른손 기준점(Socket_Grip)이 총몸 부품에 있을 수 있어 부품을 단 뒤 손 자리를 다시 맞춘다
 	AttachFirstPersonWeapon();
 	AttachBodyWeapon();
@@ -397,7 +409,7 @@ const UWeaponDefinition* AHuntCharacter::GetWeaponDefinition() const
 
 bool AHuntCharacter::CanSprint(float Angle) const
 {
-	return Stance != EHuntWeaponStance::Aiming && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
+	return Stance != EHuntWeaponStance::Aiming && !bReloading && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
 }
 
 float AHuntCharacter::GetCurrentSpread() const
@@ -440,7 +452,7 @@ void AHuntCharacter::UpdateStance(float DeltaSeconds)
 	// 준비 자세: 쏘는 동안은 유지, 손을 떼고 ReadyHoldTime이 지나면 총을 내린다
 	if (Stance == EHuntWeaponStance::Ready)
 	{
-		ReadyTimeLeft = bFireHeld ? ReadyHoldTime : ReadyTimeLeft - DeltaSeconds;
+		ReadyTimeLeft = bFireHeld || bReloading ? ReadyHoldTime : ReadyTimeLeft - DeltaSeconds;
 		if (ReadyTimeLeft <= 0.f)
 		{
 			Stance = EHuntWeaponStance::Relaxed;
@@ -500,6 +512,13 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	UpdateFirstPersonArms(AimBlend);
 	UpdateScopeLensMask(AimBlend);
 	UpdateLensWeaponView();
+
+	// shortcut: 탄 수를 화면 디버그 글자로 보여 준다, 오버레이 위젯(HUD)에 탄약 표시를 만들면 지운다
+	if (GEngine && EquippedWeapon)
+	{
+		GEngine->AddOnScreenDebugMessage(AmmoDebugMessageKey, 0.f, FColor::White,
+			FString::Printf(TEXT("Ammo %d / %d%s"), EquippedWeapon->GetAmmo(), EquippedWeapon->GetMagazineCapacity(), bReloading ? TEXT("  (Reloading)") : TEXT("")));
+	}
 }
 
 void AHuntCharacter::UpdateMovementSpeed(float DeltaSeconds)
@@ -889,6 +908,7 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(AimAction, ETriggerEvent::Started, this, &AHuntCharacter::StartAim);
 	EnhancedInput->BindAction(AimAction, ETriggerEvent::Completed, this, &AHuntCharacter::StopAim);
 	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &AHuntCharacter::Interact);
+	EnhancedInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &AHuntCharacter::StartReload);
 }
 
 void AHuntCharacter::Interact()
@@ -987,7 +1007,7 @@ void AHuntCharacter::StopSprint()
 void AHuntCharacter::StartFire()
 {
 	bFireHeld = true;
-	if (!EquippedWeapon)
+	if (!EquippedWeapon || bReloading)
 	{
 		return;
 	}
@@ -1016,11 +1036,85 @@ void AHuntCharacter::StopFire()
 
 void AHuntCharacter::StartAim()
 {
-	Stance = EHuntWeaponStance::Aiming;
+	// 재장전 중 누른 조준은 무시한다(끝난 뒤 다시 눌러야 조준)
+	if (!bReloading)
+	{
+		Stance = EHuntWeaponStance::Aiming;
+	}
 }
 
 void AHuntCharacter::StopAim()
 {
 	Stance = EHuntWeaponStance::Ready;
 	ReadyTimeLeft = ReadyHoldTime;
+}
+
+void AHuntCharacter::StartReload()
+{
+	if (!EquippedWeapon || bReloading || EquippedWeapon->GetAmmo() >= EquippedWeapon->GetMagazineCapacity())
+	{
+		return;
+	}
+	bReloading = true;
+	bFireAfterRaise = false;
+	EquippedWeapon->StopFire();
+	// 조준 중이면 풀고 총을 든 준비 자세로 재장전한다
+	Stance = EHuntWeaponStance::Ready;
+	ReadyTimeLeft = ReadyHoldTime;
+
+	const UWeaponDefinition* Definition = GetWeaponDefinition();
+	const bool bEmpty = EquippedWeapon->GetAmmo() == 0;
+	FHuntWeaponActionAnims Anims = bEmpty ? Definition->ReloadEmptyAnims : Definition->ReloadAnims;
+	// 손잡이가 자기 1인칭 재장전을 가지면 그것으로(총 DA에 1인칭 재장전이 있는 총만)
+	// shortcut: 손잡이 애님은 총 종류를 가리지 않는다, 재장전 애님이 있는 총이 둘 이상이 되면 총별로 나눈다
+	const UGripAttachmentDefinition* Grip = EquippedWeapon->GetGrip();
+	UAnimSequence* GripAnim = Grip ? (bEmpty ? Grip->FirstPersonReloadEmpty : Grip->FirstPersonReload).Get() : nullptr;
+	if (GripAnim && Anims.FirstPerson)
+	{
+		Anims.FirstPerson = GripAnim;
+	}
+	const float Duration = PlayWeaponActionAnims(Anims);
+	// shortcut: 1인칭 재장전 애니메이션이 없는 총(지금은 BoltRifle)은 바로 채운다, 볼트액션 재장전 애님을 만들면 사라진다
+	if (Duration > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(ReloadTimer, this, &AHuntCharacter::FinishReload, Duration);
+	}
+	else
+	{
+		FinishReload();
+	}
+}
+
+void AHuntCharacter::FinishReload()
+{
+	bReloading = false;
+	EquippedWeapon->Refill();
+}
+
+float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims)
+{
+	constexpr float BlendTime = 0.2f;
+	const float Duration = Anims.FirstPerson ? Anims.FirstPerson->GetPlayLength() : 0.f;
+	// 다른 애니메이션은 1인칭 길이에 맞춰 재생 속도를 바꾼다(1인칭이 없으면 원래 속도)
+	auto RateFor = [Duration](const UAnimSequenceBase* Anim) { return Duration > 0.f ? Anim->GetPlayLength() / Duration : 1.f; };
+
+	if (Anims.FirstPerson)
+	{
+		FirstPersonArms->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.FirstPerson, FirstPersonActionSlot, BlendTime, BlendTime);
+	}
+	if (Anims.ThirdPerson)
+	{
+		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, BlendTime, BlendTime, RateFor(Anims.ThirdPerson));
+	}
+	// shortcut: 렌즈 속 복제 총(LensWeapon)은 재생하지 않는다(재장전 중에는 조준하지 않음), 저배율 렌즈로 노리쇠가 보여 어색하면 같이 재생
+	const TPair<AHuntWeapon*, UAnimSequenceBase*> WeaponAnims[] = { { EquippedWeapon.Get(), Anims.Weapon.Get() }, { BodyWeapon.Get(), Anims.BodyWeapon.Get() } };
+	for (const TPair<AHuntWeapon*, UAnimSequenceBase*>& Pair : WeaponAnims)
+	{
+		if (Pair.Key && Pair.Value)
+		{
+			Pair.Key->GetMesh()->PlayAnimation(Pair.Value, false);
+			Pair.Key->GetMesh()->SetPlayRate(RateFor(Pair.Value));
+		}
+	}
+	return Duration;
 }

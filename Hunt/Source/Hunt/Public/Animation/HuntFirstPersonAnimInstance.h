@@ -57,6 +57,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	bool bLeftHandIK = false;
 
+	// 왼손 IK의 Alpha: bLeftHandIK에서 총 동작 슬롯(재장전 등)이 섞인 만큼 뺀다. 재장전 중에는 손이 애니메이션대로 탄창을 잡는다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float LeftHandIKAlpha = 0.f;
+
 	// 왼손 IK 목표: 총의 1인칭 왼손 소켓을 ik_hand_gun 뼈 기준으로 나타낸 값. ABP의 Two Bone IK(Bone Space, ik_hand_gun)에 넣는다
 	// 손 모양·팔꿈치는 그립 포즈가 정하고, IK는 총마다 다른 잡는 위치로 손목만 옮긴다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")

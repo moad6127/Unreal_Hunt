@@ -28,6 +28,15 @@ public:
 	// 연발로 방아쇠를 누르고 있는 중
 	bool IsAutoFiring() const;
 
+	// 탄창에 남은 탄 수. 0이면 쏘지 않는다
+	int32 GetAmmo() const { return Ammo; }
+
+	// 장착된 탄창 DA(UMagazineAttachmentDefinition)의 탄 수. 탄창이 없거나 탄창 클래스가 아니면 0
+	int32 GetMagazineCapacity() const;
+
+	// 탄창을 가득 채운다(예비 탄약은 무한). 탄창을 단 뒤에 부른다
+	void Refill() { Ammo = GetMagazineCapacity(); }
+
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
 
@@ -85,6 +94,9 @@ private:
 	void PlayFireSound(const FVector& Location);
 	// 소유 캐릭터의 조준선 반동과 총 킥 (첫 발·지향사격 배율 적용)
 	void ApplyRecoilToOwner();
+
+	// shortcut: 복제하지 않는다(1인칭 총만 쏘고 센다), 멀티 점검 때 발사와 함께 서버 기준으로
+	int32 Ammo = 0;
 
 	double LastFireTime = -1.0e9;
 	FTimerHandle AutoFireTimer;

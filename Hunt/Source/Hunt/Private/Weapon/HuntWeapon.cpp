@@ -4,6 +4,7 @@
 #include "Weapon/HuntWeapon.h"
 #include "Character/HuntCharacter.h"
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
+#include "Weapon/Attachment/MagazineAttachmentDefinition.h"
 #include "Weapon/HuntProjectile.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/WeaponDefinition.h"
@@ -196,6 +197,12 @@ bool AHuntWeapon::IsAutoFiring() const
 	return GetWorldTimerManager().IsTimerActive(AutoFireTimer);
 }
 
+int32 AHuntWeapon::GetMagazineCapacity() const
+{
+	const UMagazineAttachmentDefinition* Magazine = Cast<UMagazineAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Magazine));
+	return Magazine ? Magazine->Capacity : 0;
+}
+
 void AHuntWeapon::Shoot()
 {
 	const APawn* OwnerPawn = GetInstigator();
@@ -203,10 +210,16 @@ void AHuntWeapon::Shoot()
 	{
 		return;
 	}
+	if (Ammo <= 0)
+	{
+		StopFire();
+		return;
+	}
+	--Ammo;
 	LastFireTime = GetWorld()->GetTimeSeconds();
 
 	const FVector SpawnLocation = GetSpawnLocation(OwnerPawn);
-	const AHuntCharacter* Character = Cast<AHuntCharacter>(OwnerPawn);
+	AHuntCharacter* Character = Cast<AHuntCharacter>(GetInstigator());
 	const float SpreadRad = FMath::DegreesToRadians(Character ? Character->GetCurrentSpread() : 0.f);
 	const FVector Direction = FMath::VRandCone(GetAimDirection(OwnerPawn, SpawnLocation), SpreadRad);
 	SpawnProjectile(SpawnLocation, Direction.Rotation());
@@ -215,6 +228,11 @@ void AHuntWeapon::Shoot()
 	// 탄은 반동 전 조준점으로 나가고, 다음 발부터 올라간 조준선을 따른다
 	ApplyRecoilToOwner();
 	bFirstShot = false;
+
+	if (Character)
+	{
+		Character->PlayWeaponActionAnims(Ammo > 0 ? Definition->FireAnims : Definition->FireEmptyAnims);
+	}
 }
 
 FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& MuzzleLocation) const

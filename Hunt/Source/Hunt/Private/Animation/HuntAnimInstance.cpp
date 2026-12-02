@@ -480,7 +480,9 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 {
 	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
 	const bool bHasWeapon = Weapon && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
-	LeftHandIKAlpha = bHasWeapon ? 1.f : 0.f;
+	// 총 동작 슬롯(재장전 등)이 섞인 만큼 손 IK를 꺼서 손이 애니메이션대로 움직이게 한다
+	const float GripAlpha = 1.f - GetSlotMontageGlobalWeight(AHuntCharacter::ThirdPersonActionSlot);
+	LeftHandIKAlpha = bHasWeapon ? GripAlpha : 0.f;
 	// 대기 자세 팔이 실제로 섞인 정도: ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다
 	const float RelaxedArmsAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
 	if (bHasWeapon)
@@ -493,7 +495,7 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 	LeftHandGripPose = Grip ? Grip->HandPose : nullptr;
 	FQuat GripRotation;
 	const bool bGripHand = LeftHandGripPose && Weapon->GetLeftHandGripRotation(AimAlpha, RelaxedArmsAlpha, GripRotation);
-	LeftHandGripAlpha = bGripHand ? 1.f : 0.f;
+	LeftHandGripAlpha = bGripHand ? GripAlpha : 0.f;
 	if (bGripHand)
 	{
 		LeftHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(GripRotation).Rotator();
@@ -513,7 +515,7 @@ void UHuntAnimInstance::UpdateRightHandIK()
 		RightHandRelaxedAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
 		Character->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
 	}
-	RightHandIKAlpha = bRightHand ? 1.f - RightHandRelaxedAlpha : 0.f;
+	RightHandIKAlpha = bRightHand ? (1.f - RightHandRelaxedAlpha) * (1.f - GetSlotMontageGlobalWeight(AHuntCharacter::ThirdPersonActionSlot)) : 0.f;
 	if (bRightHand)
 	{
 		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformPosition(GripTransform.GetLocation());

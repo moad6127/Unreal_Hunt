@@ -11,6 +11,7 @@
 class AHuntProjectile;
 class UChassisAttachmentDefinition;
 class UAnimInstance;
+class UAnimSequenceBase;
 class USkeletalMesh;
 class USoundBase;
 class UTexture2D;
@@ -20,6 +21,29 @@ enum class EHuntFireMode : uint8
 {
 	Single,
 	Auto
+};
+
+// 총 동작(발사·재장전) 한 번에 같이 재생할 애니메이션. 빈 칸은 재생하지 않는다
+USTRUCT(BlueprintType)
+struct FHuntWeaponActionAnims
+{
+	GENERATED_BODY()
+
+	// 1인칭 팔(슬롯 DefaultSlot). 동작 시간은 이 애니메이션 길이이고, 나머지는 이 길이에 맞춰 재생 속도를 바꾼다
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> FirstPerson;
+
+	// 전신 상체(슬롯 UpperBody)
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> ThirdPerson;
+
+	// 1인칭 팔에 붙은 총 메시(노리쇠·탄창 뼈)
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> Weapon;
+
+	// 전신에 붙은 총 메시. 전신 손 동작(ThirdPerson)에 맞춘 타이밍
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> BodyWeapon;
 };
 
 /**
@@ -159,4 +183,20 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
 	TSubclassOf<UAnimInstance> FirstPersonAnimLayers;
+
+	// 한 발 쏠 때(노리쇠 후퇴 등)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	FHuntWeaponActionAnims FireAnims;
+
+	// 마지막 발을 쏴 탄창이 빌 때(노리쇠가 뒤에 멈춘 채 끝남. 빈 탄창 재장전이 이어서 푼다)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	FHuntWeaponActionAnims FireEmptyAnims;
+
+	// 탄이 남은 채 재장전
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	FHuntWeaponActionAnims ReloadAnims;
+
+	// 탄을 다 쓴 뒤 재장전(노리쇠 멈춤 풀기까지)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	FHuntWeaponActionAnims ReloadEmptyAnims;
 };

@@ -80,4 +80,7 @@ void UHuntFirstPersonAnimInstance::UpdateLeftHandIK()
 	{
 		LeftHandIKRotation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformRotation(GripRotation).Rotator();
 	}
+	const float GripAlpha = 1.f - GetSlotMontageGlobalWeight(AHuntCharacter::FirstPersonActionSlot);
+	LeftHandIKAlpha = bLeftHandIK ? GripAlpha : 0.f;
+	LeftHandRotationAlpha *= GripAlpha;
 }

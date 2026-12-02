@@ -13,6 +13,7 @@ class UStaticMeshComponent;
 class UWeaponDefinition;
 class UAnimInstance;
 struct FInputActionValue;
+struct FHuntWeaponActionAnims;
 class UHuntInteractableComponent;
 
 // 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
@@ -73,6 +74,13 @@ public:
 
 	// 장착한 총의 킥(화면에 보이는 총 반동)을 한 발 더한다. 연사하면 쌓이고 KickRecoverySpeed로 돌아온다
 	void AddWeaponKick();
+
+	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
+	static const FName FirstPersonActionSlot;
+	static const FName ThirdPersonActionSlot;
+
+	// 총 동작 애니메이션을 1인칭 팔·전신 상체·두 총 메시에 같이 재생한다. 1인칭 팔 애니메이션 길이(초)를 돌려준다(없으면 0)
+	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims);
 
 
 protected:
@@ -136,6 +144,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> InteractAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> ReloadAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float WalkSpeed = 165.f;
 
@@ -180,6 +191,9 @@ private:
 	void StopFire();
 	void StartAim();
 	void StopAim();
+	// 탄창이 덜 찼으면 재장전 애니메이션을 재생하고, 끝나면(FinishReload) 탄창을 채운다
+	void StartReload();
+	void FinishReload();
 	void Interact();
 	void UpdateWeaponVisibility();
 
@@ -294,6 +308,11 @@ private:
 	// 발사 버튼을 누르고 있는지 / 총을 다 들면 쏠지
 	bool bFireHeld = false;
 	bool bFireAfterRaise = false;
+
+	// 재장전 중에는 쏘기·조준·질주를 막고 준비 자세를 유지한다
+	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
+	bool bReloading = false;
+	FTimerHandle ReloadTimer;
 
 	// 머리를 보간으로 따라가는 카메라 위치(캡슐 기준)
 	FVector HeadCameraLocation = FVector::ZeroVector;

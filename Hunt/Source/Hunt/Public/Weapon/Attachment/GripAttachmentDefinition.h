@@ -33,4 +33,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Grip")
 	TObjectPtr<UAnimSequence> ThirdPersonRelaxedRunArms;
+
+	// 이 손잡이를 달았을 때 총 DA의 1인칭 재장전 애님 대신 쓴다(왼손이 손잡이에서 떠나 손잡이로 돌아옴). 비어 있으면 총 DA의 것
+	// 총 동작·길이는 총 DA 애님과 같아야 한다(총 메시 애님은 총 DA 것을 그대로 씀)
+	UPROPERTY(EditDefaultsOnly, Category = "Grip")
+	TObjectPtr<UAnimSequence> FirstPersonReload;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Grip")
+	TObjectPtr<UAnimSequence> FirstPersonReloadEmpty;
 };

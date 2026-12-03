@@ -1085,9 +1085,18 @@ void AHuntCharacter::StartReload()
 	}
 }
 
+void AHuntCharacter::CompleteReload()
+{
+	if (bReloading && EquippedWeapon)
+	{
+		EquippedWeapon->Refill();
+	}
+}
+
 void AHuntCharacter::FinishReload()
 {
 	bReloading = false;
+	// 노티파이가 없거나 재장전 몽타주가 끊겨 못 받았을 때를 위해 끝에서도 채운다(이미 찼으면 그대로)
 	EquippedWeapon->Refill();
 }
 

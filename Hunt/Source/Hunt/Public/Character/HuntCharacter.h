@@ -75,6 +75,10 @@ public:
 	// 장착한 총의 킥(화면에 보이는 총 반동)을 한 발 더한다. 연사하면 쌓이고 KickRecoverySpeed로 돌아온다
 	void AddWeaponKick();
 
+	// 재장전 완료 시점(1인칭 재장전 애님의 AN_ReloadComplete 노티파이: 일반 = 탄창 꽂힘, 빈 탄창 = 멈치 치기)에 탄창을 채운다
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void CompleteReload();
+
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
 	static const FName FirstPersonActionSlot;
 	static const FName ThirdPersonActionSlot;
@@ -191,7 +195,7 @@ private:
 	void StopFire();
 	void StartAim();
 	void StopAim();
-	// 탄창이 덜 찼으면 재장전 애니메이션을 재생하고, 끝나면(FinishReload) 탄창을 채운다
+	// 탄창이 덜 찼으면 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다
 	void StartReload();
 	void FinishReload();
 	void Interact();

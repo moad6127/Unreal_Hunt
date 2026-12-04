@@ -108,7 +108,7 @@ namespace
 	const FVector WallBlockSweepOffset = FVector(0.f, 15.f, -10.f);
 	// 벽 감지 구의 반경(cm). 시선이 벽과 나란해도 총열이 지나는 공간에 벽이 있으면 걸리도록
 	constexpr float WallBlockSweepRadius = 10.f;
-	// 카메라 벽 검사 구의 반경(cm). 근평면(5)보다 커야 벽이 화면에서 잘려 벽 너머가 보이지 않는다
+	// 카메라 벽 검사 구의 반경(cm). 근평면(2)보다 커야 벽이 화면에서 잘려 벽 너머가 보이지 않는다
 	constexpr float CameraWallRadius = 8.f;
 	// 카메라가 벽에서 이만큼(cm) 안쪽이면 벽 쪽 이동 입력을 막는다. 밀려난 뒤 바로 다시 들어가 앞뒤로 떨리지 않게
 	constexpr float CameraWallMargin = 5.f;
@@ -695,8 +695,8 @@ void AHuntCharacter::UpdateCameraView(float AimBlend)
 	FirstPersonCamera->SetRelativeLocation(HeadCameraLocation);
 	FirstPersonCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, GetAimFOV(), AimBlend));
 	FirstPersonCamera->SetFirstPersonFieldOfView(FMath::Lerp(DefaultFOV, GetAimFirstPersonFOV(), AimBlend));
-	// Scale은 카메라 중심으로 눌러 그려 화면 모양은 같고 깊이만 바뀐다. 0.4면 근평면이 총 기준 12.5cm라 조준경 접안렌즈가 잘려,
-	// 조준 중에는 1로 둔다(벽 앞에서는 WallBlock이 조준을 막아 벽 뚫림이 없다)
+	// Scale은 카메라 중심으로 눌러 그려 화면 모양은 같고 깊이만 바뀐다. 0.4면 근평면(2)이 총 기준 5cm다.
+	// 근평면 5일 때 조준 중 접안렌즈(눈 거리 9cm)가 잘려 조준 중에는 1로 둔다(벽 앞에서는 WallBlock이 조준을 막아 벽 뚫림이 없다)
 	FirstPersonCamera->SetFirstPersonScale(FMath::Lerp(DefaultFirstPersonScale, 1.f, AimBlend));
 }
 
@@ -1072,6 +1072,11 @@ void AHuntCharacter::StartReload()
 	if (GripAnim && Anims.FirstPerson)
 	{
 		Anims.FirstPerson = GripAnim;
+	}
+	UAnimSequence* GripAnim3P = Grip ? (bEmpty ? Grip->ThirdPersonReloadEmpty : Grip->ThirdPersonReload).Get() : nullptr;
+	if (GripAnim3P && Anims.ThirdPerson)
+	{
+		Anims.ThirdPerson = GripAnim3P;
 	}
 	const float Duration = PlayWeaponActionAnims(Anims);
 	// shortcut: 1인칭 재장전 애니메이션이 없는 총(지금은 BoltRifle)은 바로 채운다, 볼트액션 재장전 애님을 만들면 사라진다

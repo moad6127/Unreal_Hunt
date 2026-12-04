@@ -41,4 +41,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Grip")
 	TObjectPtr<UAnimSequence> FirstPersonReloadEmpty;
+
+	// 3인칭(전신) 재장전. 1인칭 칸과 같은 규칙(총 DA에 3인칭 재장전이 있을 때만 바꿔 씀, 전신 총 애님은 총 DA 것)
+	UPROPERTY(EditDefaultsOnly, Category = "Grip")
+	TObjectPtr<UAnimSequence> ThirdPersonReload;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Grip")
+	TObjectPtr<UAnimSequence> ThirdPersonReloadEmpty;
 };

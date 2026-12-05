@@ -114,6 +114,10 @@ namespace
 	constexpr float CameraWallMargin = 5.f;
 	// 조준을 풀거나 쏜 뒤 준비 자세(총구 앞)를 유지하는 시간(초). 지나면 총을 내린다
 	constexpr float ReadyHoldTime = 2.f;
+	// 쏜 뒤 볼트 조작을 시작하기까지 조준을 유지하는 시간(Hunt·Tarkov 약 0.5초)
+	constexpr float FireActionDelay = 0.45f;
+	// 볼트 조작을 시작하며 조준을 푸는 시간(평소 풀기보다 느리게)
+	constexpr float FireActionAimReleaseTime = 0.4f;
 	// 내린 총을 드는 시간(초). 내린 채 쏘면 이만큼 든 뒤 발사한다
 	constexpr float RaiseTime = 0.2f;
 	// 총을 대기 자세로 내리는 시간(초). 드는 것보다 천천히 내려야 자연스럽다(11-24 PIE)
@@ -452,7 +456,7 @@ void AHuntCharacter::UpdateStance(float DeltaSeconds)
 	// 준비 자세: 쏘는 동안은 유지, 손을 떼고 ReadyHoldTime이 지나면 총을 내린다
 	if (Stance == EHuntWeaponStance::Ready)
 	{
-		ReadyTimeLeft = bFireHeld || bReloading ? ReadyHoldTime : ReadyTimeLeft - DeltaSeconds;
+		ReadyTimeLeft = bFireHeld || bReloading || bFireActionPending || bFireActionPlaying ? ReadyHoldTime : ReadyTimeLeft - DeltaSeconds;
 		if (ReadyTimeLeft <= 0.f)
 		{
 			Stance = EHuntWeaponStance::Relaxed;
@@ -649,7 +653,8 @@ void AHuntCharacter::UpdateAimAlpha(float DeltaSeconds)
 	const float AimTarget = (Stance == EHuntWeaponStance::Aiming && bCanAim) ? 1.f : 0.f;
 	// 부착물 조준 시간 배율은 조준할 때만. 풀 때는 총 기본값이라 부착물과 상관없이 같다
 	const float AimTimeScale = AimTarget > 0.f ? EquippedWeapon->GetAttachments()->ComputeFinalStats().AimDownSightsTime : 1.f;
-	const float AimSpeed = Definition ? 1.f / (Definition->AimDownSightsTime * AimTimeScale) : 10.f;
+	const float AimTime = AimTarget <= 0.f && bFireActionPlaying ? FireActionAimReleaseTime : (Definition ? Definition->AimDownSightsTime * AimTimeScale : 0.1f);
+	const float AimSpeed = 1.f / AimTime;
 	AimAlpha = FMath::FInterpConstantTo(AimAlpha, AimTarget, DeltaSeconds, AimSpeed);
 }
 
@@ -1007,7 +1012,8 @@ void AHuntCharacter::StopSprint()
 void AHuntCharacter::StartFire()
 {
 	bFireHeld = true;
-	if (!EquippedWeapon || bReloading)
+	// 볼트 조작이 끝나기 전에는 다음 발을 쏘지 않는다
+	if (!EquippedWeapon || bReloading || bFireActionPending || bFireActionPlaying)
 	{
 		return;
 	}
@@ -1032,12 +1038,18 @@ void AHuntCharacter::StopFire()
 	{
 		EquippedWeapon->StopFire();
 	}
+	// 기다리는 시간이 이미 지났으면 발사키를 뗀 지금 볼트 조작을 시작한다
+	if (bFireActionPending && !GetWorldTimerManager().IsTimerActive(FireActionDelayTimer))
+	{
+		StartFireAction();
+	}
 }
 
 void AHuntCharacter::StartAim()
 {
-	// 재장전 중 누른 조준은 무시한다(끝난 뒤 다시 눌러야 조준)
-	if (!bReloading)
+	bAimHeld = true;
+	// 재장전 중 누른 조준은 무시한다(끝난 뒤 다시 눌러야 조준). 볼트 조작 중이면 끝난 뒤 FinishFireAction이 조준한다
+	if (!bReloading && !bFireActionPlaying)
 	{
 		Stance = EHuntWeaponStance::Aiming;
 	}
@@ -1045,6 +1057,7 @@ void AHuntCharacter::StartAim()
 
 void AHuntCharacter::StopAim()
 {
+	bAimHeld = false;
 	Stance = EHuntWeaponStance::Ready;
 	ReadyTimeLeft = ReadyHoldTime;
 }
@@ -1057,6 +1070,9 @@ void AHuntCharacter::StartReload()
 	}
 	bReloading = true;
 	bFireAfterRaise = false;
+	// 기다리던 볼트 조작은 취소한다(재장전이 대신함)
+	bFireActionPending = false;
+	GetWorldTimerManager().ClearTimer(FireActionDelayTimer);
 	EquippedWeapon->StopFire();
 	// 조준 중이면 풀고 총을 든 준비 자세로 재장전한다
 	Stance = EHuntWeaponStance::Ready;
@@ -1103,6 +1119,46 @@ void AHuntCharacter::FinishReload()
 	bReloading = false;
 	// 노티파이가 없거나 재장전 몽타주가 끊겨 못 받았을 때를 위해 끝에서도 채운다(이미 찼으면 그대로)
 	EquippedWeapon->Refill();
+}
+
+void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
+{
+	// 총만 움직이는 발사 동작(M4 노리쇠)은 바로 재생하고 조준을 그대로 둔다
+	if (!Anims.FirstPerson)
+	{
+		PlayWeaponActionAnims(Anims);
+		return;
+	}
+	// 볼트 조작: 쏜 자세를 잠시 유지한다. 발사키를 누르고 있으면 뗄 때까지(StopFire)
+	bFireActionPending = true;
+	PendingFireAnims = &Anims;
+	FTimerDelegate OnDelayDone = FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (!bFireHeld)
+		{
+			StartFireAction();
+		}
+	});
+	GetWorldTimerManager().SetTimer(FireActionDelayTimer, OnDelayDone, FireActionDelay, false);
+}
+
+void AHuntCharacter::StartFireAction()
+{
+	bFireActionPending = false;
+	const float Duration = PlayWeaponActionAnims(*PendingFireAnims);
+	bFireActionPlaying = true;
+	Stance = EHuntWeaponStance::Ready;
+	ReadyTimeLeft = ReadyHoldTime;
+	GetWorldTimerManager().SetTimer(FireActionTimer, this, &AHuntCharacter::FinishFireAction, Duration);
+}
+
+void AHuntCharacter::FinishFireAction()
+{
+	bFireActionPlaying = false;
+	if (bAimHeld && !bReloading)
+	{
+		Stance = EHuntWeaponStance::Aiming;
+	}
 }
 
 float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims)

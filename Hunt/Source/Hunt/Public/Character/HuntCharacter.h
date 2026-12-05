@@ -86,6 +86,10 @@ public:
 	// 총 동작 애니메이션을 1인칭 팔·전신 상체·두 총 메시에 같이 재생한다. 1인칭 팔 애니메이션 길이(초)를 돌려준다(없으면 0)
 	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims);
 
+	// 발사 동작 애니메이션 재생. 팔이 움직이는 동작(볼트 조작)이면 잠시 조준을 유지한 뒤(발사키를 누르고 있으면 뗄 때까지) 조준을 풀고 조작한다.
+	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)
+	void PlayFireActionAnims(const FHuntWeaponActionAnims& Anims);
+
 
 protected:
 	virtual void BeginPlay() override;
@@ -198,6 +202,8 @@ private:
 	// 탄창이 덜 찼으면 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다
 	void StartReload();
 	void FinishReload();
+	void StartFireAction();
+	void FinishFireAction();
 	void Interact();
 	void UpdateWeaponVisibility();
 
@@ -317,6 +323,18 @@ private:
 	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
 	bool bReloading = false;
 	FTimerHandle ReloadTimer;
+
+	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
+	bool bAimHeld = false;
+
+	// 팔이 움직이는 발사 동작(볼트 조작) 중에는 조준을 막고 준비 자세를 유지한다
+	bool bFireActionPlaying = false;
+	FTimerHandle FireActionTimer;
+
+	// 쏜 뒤 볼트 조작을 기다리는 중(조준 유지, 발사 막음). 타이머가 끝나고 발사키를 떼면 조작을 시작한다
+	bool bFireActionPending = false;
+	const FHuntWeaponActionAnims* PendingFireAnims = nullptr;
+	FTimerHandle FireActionDelayTimer;
 
 	// 머리를 보간으로 따라가는 카메라 위치(캡슐 기준)
 	FVector HeadCameraLocation = FVector::ZeroVector;

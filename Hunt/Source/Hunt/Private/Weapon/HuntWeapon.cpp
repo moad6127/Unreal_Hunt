@@ -231,7 +231,7 @@ void AHuntWeapon::Shoot()
 
 	if (Character)
 	{
-		Character->PlayWeaponActionAnims(Ammo > 0 ? Definition->FireAnims : Definition->FireEmptyAnims);
+		Character->PlayFireActionAnims(Ammo > 0 ? Definition->FireAnims : Definition->FireEmptyAnims);
 	}
 }
 

@@ -94,6 +94,8 @@ void UWeaponAttachmentComponent::AttachSlotMesh(const UAttachmentDefinition* Att
 	MeshComponent->AttachToComponent(Parent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
 	// 1인칭 팔 총이면 1인칭 렌더, 전신 총이면 내 화면에서 그림자만 남게 총 메시를 따른다
 	MeshComponent->SetFirstPersonPrimitiveType(GetOwner<AHuntWeapon>()->GetMesh()->FirstPersonPrimitiveType);
+	// 1인칭 총의 고배율 조준 컬링 방지용 바운드 배율도 따른다(AHuntCharacter::AttachFirstPersonWeapon)
+	MeshComponent->SetBoundsScale(GetOwner<AHuntWeapon>()->GetMesh()->BoundsScale);
 	MeshComponent->SetStaticMesh(Attachment->Mesh);
 	// 레일 슬롯 소켓은 +Y가 총 앞이다(M4·AR4 모두). AR4 총구 소켓은 축이 달라 총구 부착물은 0으로 둔다
 	MeshComponent->SetRelativeLocation(FVector(0.f, Attachment->MountOffset, 0.f));

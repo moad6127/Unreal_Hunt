@@ -82,9 +82,11 @@ public:
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
 	static const FName FirstPersonActionSlot;
 	static const FName ThirdPersonActionSlot;
+	// 1인칭 발사 동작(볼트 조작) 슬롯. ABP가 왼팔(clavicle_l 아래)은 평소 자세로 두므로 왼손 IK가 그립에 남는다
+	static const FName FirstPersonFireActionSlot;
 
 	// 총 동작 애니메이션을 1인칭 팔·전신 상체·두 총 메시에 같이 재생한다. 1인칭 팔 애니메이션 길이(초)를 돌려준다(없으면 0)
-	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims);
+	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot = FirstPersonActionSlot);
 
 	// 발사 동작 애니메이션 재생. 팔이 움직이는 동작(볼트 조작)이면 잠시 조준을 유지한 뒤(발사키를 누르고 있으면 뗄 때까지) 조준을 풀고 조작한다.
 	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)

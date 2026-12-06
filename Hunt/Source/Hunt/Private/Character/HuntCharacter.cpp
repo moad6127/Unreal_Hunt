@@ -26,6 +26,7 @@
 
 const FName AHuntCharacter::FirstPersonActionSlot(TEXT("DefaultSlot"));
 const FName AHuntCharacter::ThirdPersonActionSlot(TEXT("UpperBody"));
+const FName AHuntCharacter::FirstPersonFireActionSlot(TEXT("FireAction"));
 
 namespace
 {
@@ -50,6 +51,8 @@ namespace
 	const FVector FirstPersonWeaponOffset(-2.03f, -7.11f, 1.88f);
 	// 내려다볼 때 카메라를 앞에 둘 기준 뼈
 	const FName PelvisBone(TEXT("pelvis"));
+	// 1인칭 총은 1인칭 FOV로 그리지만 화면 밖 컬링은 세상 FOV로 해서, 고배율 조준(FOV 몇 도)이면 조준선 아래 총몸이 잘린다. 30배에서 확인한 값
+	constexpr float FirstPersonWeaponBoundsScale = 10.f;
 
 	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV를 넣는다
 	// 엔진 기본 MaintainYFOV: FOV는 카메라 AspectRatio에서의 가로 값이고 세로 시야가 고정이라, 세로 기준이면 PIE 창 비율과 무관하다
@@ -331,6 +334,7 @@ AHuntWeapon* AHuntCharacter::SpawnWeapon()
 void AHuntCharacter::AttachFirstPersonWeapon()
 {
 	EquippedWeapon->GetMesh()->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	EquippedWeapon->GetMesh()->SetBoundsScale(FirstPersonWeaponBoundsScale);
 	EquippedWeapon->AttachToComponent(FirstPersonArms, FAttachmentTransformRules::SnapToTargetNotIncludingScale, FirstPersonWeaponBone);
 	// 총의 Socket_Grip이 손 기준점에 오게 옮긴다. 회전은 그대로 둬야 총 축이 시선과 평행하다
 	EquippedWeapon->GetRootComponent()->SetRelativeLocationAndRotation(FirstPersonWeaponOffset - EquippedWeapon->GetRightHandGripOffset(), FRotator::ZeroRotator);
@@ -1145,7 +1149,7 @@ void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
 void AHuntCharacter::StartFireAction()
 {
 	bFireActionPending = false;
-	const float Duration = PlayWeaponActionAnims(*PendingFireAnims);
+	const float Duration = PlayWeaponActionAnims(*PendingFireAnims, FirstPersonFireActionSlot);
 	bFireActionPlaying = true;
 	Stance = EHuntWeaponStance::Ready;
 	ReadyTimeLeft = ReadyHoldTime;
@@ -1161,7 +1165,7 @@ void AHuntCharacter::FinishFireAction()
 	}
 }
 
-float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims)
+float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot)
 {
 	constexpr float BlendTime = 0.2f;
 	const float Duration = Anims.FirstPerson ? Anims.FirstPerson->GetPlayLength() : 0.f;
@@ -1170,7 +1174,7 @@ float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims)
 
 	if (Anims.FirstPerson)
 	{
-		FirstPersonArms->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.FirstPerson, FirstPersonActionSlot, BlendTime, BlendTime);
+		FirstPersonArms->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.FirstPerson, FirstPersonSlot, BlendTime, BlendTime);
 	}
 	if (Anims.ThirdPerson)
 	{

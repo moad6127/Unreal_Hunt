@@ -970,9 +970,12 @@ void AHuntCharacter::Move(const FInputActionValue& Value)
 void AHuntCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Input = Value.Get<FVector2D>();
+	// 줌으로 FOV가 줄어든 만큼 감도를 낮춘다(화면 중앙 기준 일치, CS2 방식). 현재 FOV를 써서 조준 전환 중에도 이어진다
+	const float ZoomScale = FMath::Tan(FMath::DegreesToRadians(FirstPersonCamera->FieldOfView * 0.5f))
+		/ FMath::Tan(FMath::DegreesToRadians(DefaultFOV * 0.5f));
 
-	AddControllerYawInput(Input.X);
-	AddControllerPitchInput(Input.Y);
+	AddControllerYawInput(Input.X * ZoomScale);
+	AddControllerPitchInput(Input.Y * ZoomScale);
 }
 
 void AHuntCharacter::ToggleRun()

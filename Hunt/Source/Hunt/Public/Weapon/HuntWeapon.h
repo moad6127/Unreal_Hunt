@@ -35,7 +35,8 @@ public:
 	int32 GetMagazineCapacity() const;
 
 	// 탄창을 가득 채운다(예비 탄약은 무한). 탄창을 단 뒤에 부른다
-	void Refill() { Ammo = GetMagazineCapacity(); }
+	// bChambered: 재장전 전 약실에 탄이 남아 있었으면 그 1발을 더한다(탄창 + 1)
+	void Refill(bool bChambered = false) { Ammo = GetMagazineCapacity() + (bChambered ? 1 : 0); }
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }

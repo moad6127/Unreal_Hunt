@@ -324,6 +324,8 @@ private:
 	// 재장전 중에는 쏘기·조준·질주를 막고 준비 자세를 유지한다
 	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
 	bool bReloading = false;
+	// 재장전을 시작할 때 약실에 탄이 있었는지(있으면 탄창 + 1발로 채운다)
+	bool bReloadChambered = false;
 	FTimerHandle ReloadTimer;
 
 	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
@@ -337,6 +339,9 @@ private:
 	bool bFireActionPending = false;
 	const FHuntWeaponActionAnims* PendingFireAnims = nullptr;
 	FTimerHandle FireActionDelayTimer;
+
+	// 볼트 조작을 기다리거나 하는 중에 누른 재장전. 조작이 끝나면(FinishFireAction) 시작한다
+	bool bReloadQueued = false;
 
 	// 머리를 보간으로 따라가는 카메라 위치(캡슐 기준)
 	FVector HeadCameraLocation = FVector::ZeroVector;

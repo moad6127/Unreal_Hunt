@@ -1071,15 +1071,18 @@ void AHuntCharacter::StopAim()
 
 void AHuntCharacter::StartReload()
 {
-	if (!EquippedWeapon || bReloading || EquippedWeapon->GetAmmo() >= EquippedWeapon->GetMagazineCapacity())
+	if (!EquippedWeapon || bReloading || EquippedWeapon->GetAmmo() > EquippedWeapon->GetMagazineCapacity())
 	{
+		return;
+	}
+	// 볼트 조작이 남았으면 재장전은 그 뒤로 미룬다(발사 -> 장전 -> 발사 순서를 건너뛰지 않게)
+	if (bFireActionPending || bFireActionPlaying)
+	{
+		bReloadQueued = true;
 		return;
 	}
 	bReloading = true;
 	bFireAfterRaise = false;
-	// 기다리던 볼트 조작은 취소한다(재장전이 대신함)
-	bFireActionPending = false;
-	GetWorldTimerManager().ClearTimer(FireActionDelayTimer);
 	EquippedWeapon->StopFire();
 	// 조준 중이면 풀고 총을 든 준비 자세로 재장전한다
 	Stance = EHuntWeaponStance::Ready;
@@ -1087,6 +1090,7 @@ void AHuntCharacter::StartReload()
 
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
 	const bool bEmpty = EquippedWeapon->GetAmmo() == 0;
+	bReloadChambered = !bEmpty;
 	FHuntWeaponActionAnims Anims = bEmpty ? Definition->ReloadEmptyAnims : Definition->ReloadAnims;
 	// 손잡이가 자기 1인칭 재장전을 가지면 그것으로(총 DA에 1인칭 재장전이 있는 총만)
 	// shortcut: 손잡이 애님은 총 종류를 가리지 않는다, 재장전 애님이 있는 총이 둘 이상이 되면 총별로 나눈다
@@ -1117,7 +1121,7 @@ void AHuntCharacter::CompleteReload()
 {
 	if (bReloading && EquippedWeapon)
 	{
-		EquippedWeapon->Refill();
+		EquippedWeapon->Refill(bReloadChambered);
 	}
 }
 
@@ -1125,7 +1129,7 @@ void AHuntCharacter::FinishReload()
 {
 	bReloading = false;
 	// 노티파이가 없거나 재장전 몽타주가 끊겨 못 받았을 때를 위해 끝에서도 채운다(이미 찼으면 그대로)
-	EquippedWeapon->Refill();
+	EquippedWeapon->Refill(bReloadChambered);
 }
 
 void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
@@ -1162,6 +1166,11 @@ void AHuntCharacter::StartFireAction()
 void AHuntCharacter::FinishFireAction()
 {
 	bFireActionPlaying = false;
+	if (bReloadQueued)
+	{
+		bReloadQueued = false;
+		StartReload();
+	}
 	if (bAimHeld && !bReloading)
 	{
 		Stance = EHuntWeaponStance::Aiming;

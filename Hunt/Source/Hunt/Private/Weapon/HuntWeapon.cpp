@@ -16,12 +16,6 @@
 
 namespace
 {
-	// shortcut: AR4·M4 공통 총구 뼈 이름, 뼈 이름이 다른 총이 생기면 WeaponDefinition으로 옮긴다
-	const FName MuzzleBoneName(TEXT("b_gun_muzzleflash"));
-	// 총구 부착물 메시의 끝(탄이 나가는 곳). 총 메시의 같은 이름 소켓은 부착물이 붙는 자리라 다르다
-	const FName MuzzleSocketName(TEXT("Socket_Muzzle"));
-	// 조준점을 찾는 카메라 트레이스 길이(cm). 아무것도 안 맞으면 이 거리의 점을 조준한다
-	constexpr float AimTraceDistance = 100000.f;
 	// 지향사격 왼손 소켓 (총 메시마다 추가)
 	const FName LeftHandSocketName(TEXT("Socket_LeftHand"));
 	// 조준 자세 애니메이션의 자연 그립 위치. 총에 없으면 지향사격 소켓을 그대로 쓴다
@@ -30,12 +24,6 @@ namespace
 	const FName LeftHandRelaxedSocketName(TEXT("Socket_LeftHand_Relaxed"));
 	// 1인칭 그립 포즈의 왼손목(hand_l) 위치. 지향사격·조준 그립 포즈가 총 기준 같은 곳을 잡으므로 하나만 둔다
 	const FName FirstPersonLeftHandSocketName(TEXT("Socket_LeftHand_FP"));
-	// 오른손이 권총 손잡이를 쥐는 지점. 모든 총에 같은 규칙(손잡이가 몸통과 만나는 바로 아래, 앞뒤 가운데)으로 둔다
-	const FName RightHandGripSocketName(TEXT("Socket_Grip"));
-	// 3인칭 오른손목(hand_r) 위치·방향. 권총 손잡이처럼 애니메이션 손이 그대로 맞는 총은 두지 않는다
-	const FName RightHandSocketName(TEXT("Socket_RightHand"));
-	// 대기 자세에서 오른손목(hand_r)이 총을 쥐는 자리. 대기 애니메이션 손이 총을 직접 쥐는 계열(일반 개머리판)만 둔다
-	const FName RightHandRelaxedSocketName(TEXT("Socket_RightHand_Relaxed"));
 }
 
 AHuntWeapon::AHuntWeapon()
@@ -128,6 +116,9 @@ const USceneComponent* AHuntWeapon::FindExistingSocket(EHuntAttachmentSlot Slot,
 
 FVector AHuntWeapon::GetRightHandGripOffset() const
 {
+	// 오른손이 권총 손잡이를 쥐는 지점. 모든 총에 같은 규칙(손잡이가 몸통과 만나는 바로 아래, 앞뒤 가운데)으로 둔다
+	static const FName RightHandGripSocketName(TEXT("Socket_Grip"));
+
 	// 권총 손잡이 → 필수 부품(총몸 등) → 총 순서(손잡이가 몸통과 한 덩어리인 총은 몸통 소켓)
 	const USceneComponent* SocketComponent = FindExistingSocket(EHuntAttachmentSlot::PistolGrip, RightHandGripSocketName);
 	return SocketComponent
@@ -137,6 +128,9 @@ FVector AHuntWeapon::GetRightHandGripOffset() const
 
 bool AHuntWeapon::GetRightHandGripTransform(FTransform& OutTransform) const
 {
+	// 3인칭 오른손목(hand_r) 위치·방향. 권총 손잡이처럼 애니메이션 손이 그대로 맞는 총은 두지 않는다
+	static const FName RightHandSocketName(TEXT("Socket_RightHand"));
+
 	const USceneComponent* SocketComponent = FindExistingSocket(EHuntAttachmentSlot::PistolGrip, RightHandSocketName);
 	if (!SocketComponent)
 	{
@@ -148,6 +142,9 @@ bool AHuntWeapon::GetRightHandGripTransform(FTransform& OutTransform) const
 
 bool AHuntWeapon::GetRightHandRelaxedTransform(FTransform& OutTransform) const
 {
+	// 대기 자세에서 오른손목(hand_r)이 총을 쥐는 자리. 대기 애니메이션 손이 총을 직접 쥐는 계열(일반 개머리판)만 둔다
+	static const FName RightHandRelaxedSocketName(TEXT("Socket_RightHand_Relaxed"));
+
 	const USceneComponent* SocketComponent = FindExistingSocket(EHuntAttachmentSlot::PistolGrip, RightHandRelaxedSocketName);
 	if (!SocketComponent)
 	{
@@ -203,6 +200,15 @@ int32 AHuntWeapon::GetMagazineCapacity() const
 	return Magazine ? Magazine->Capacity : 0;
 }
 
+void AHuntWeapon::ChamberRound()
+{
+	if (!bChambered && Ammo > 0)
+	{
+		--Ammo;
+		bChambered = true;
+	}
+}
+
 void AHuntWeapon::Shoot()
 {
 	const APawn* OwnerPawn = GetInstigator();
@@ -210,12 +216,12 @@ void AHuntWeapon::Shoot()
 	{
 		return;
 	}
-	if (Ammo <= 0)
+	if (!bChambered)
 	{
 		StopFire();
 		return;
 	}
-	--Ammo;
+	bChambered = false;
 	LastFireTime = GetWorld()->GetTimeSeconds();
 
 	const FVector SpawnLocation = GetSpawnLocation(OwnerPawn);
@@ -257,6 +263,9 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 
 FVector AHuntWeapon::GetAimPoint(const APawn* OwnerPawn, const FVector& ViewLocation, const FVector& ViewDirection) const
 {
+	// 조준점을 찾는 카메라 트레이스 길이(cm). 아무것도 안 맞으면 이 거리의 점을 조준한다
+	constexpr float AimTraceDistance = 100000.f;
+
 	// 카메라 중앙 트레이스가 맞은 곳. 아무것도 안 맞으면 AimTraceDistance 앞의 점
 	const FVector TraceEnd = ViewLocation + ViewDirection * AimTraceDistance;
 	FHitResult Hit;
@@ -267,6 +276,11 @@ FVector AHuntWeapon::GetAimPoint(const APawn* OwnerPawn, const FVector& ViewLoca
 
 FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const
 {
+	// shortcut: AR4·M4 공통 총구 뼈 이름, 뼈 이름이 다른 총이 생기면 WeaponDefinition으로 옮긴다
+	static const FName MuzzleBoneName(TEXT("b_gun_muzzleflash"));
+	// 총구 부착물 메시의 끝(탄이 나가는 곳). 총 메시의 같은 이름 소켓은 부착물이 붙는 자리라 다르다
+	static const FName MuzzleSocketName(TEXT("Socket_Muzzle"));
+
 	// 1인칭 총은 줄여 그려 벽 앞에 보여도, 실제 총구(소켓)는 원래 크기 위치라 벽 너머에 있을 수 있다
 	// 총구 부착물(소음기 등)에 Socket_Muzzle(부착물 끝)이 있으면 거기서 나간다
 	// 없으면 필수 부품(핸드가드 총열 끝)의 Socket_Muzzle, 그것도 없으면 총 메시 총구 뼈

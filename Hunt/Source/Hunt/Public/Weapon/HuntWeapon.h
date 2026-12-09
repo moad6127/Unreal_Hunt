@@ -28,15 +28,20 @@ public:
 	// 연발로 방아쇠를 누르고 있는 중
 	bool IsAutoFiring() const;
 
-	// 탄창에 남은 탄 수. 0이면 쏘지 않는다
+	// 탄창에 남은 탄 수(약실 탄은 빼고)
 	int32 GetAmmo() const { return Ammo; }
+
+	// 약실에 탄이 있는지. 없으면 쏘지 않는다
+	bool IsChambered() const { return bChambered; }
+
+	// 약실이 비었고 탄창에 탄이 있으면 탄창에서 한 발을 약실로 옮긴다. 이미 장전돼 있으면 그대로
+	void ChamberRound();
 
 	// 장착된 탄창 DA(UMagazineAttachmentDefinition)의 탄 수. 탄창이 없거나 탄창 클래스가 아니면 0
 	int32 GetMagazineCapacity() const;
 
-	// 탄창을 가득 채운다(예비 탄약은 무한). 탄창을 단 뒤에 부른다
-	// bChambered: 재장전 전 약실에 탄이 남아 있었으면 그 1발을 더한다(탄창 + 1)
-	void Refill(bool bChambered = false) { Ammo = GetMagazineCapacity() + (bChambered ? 1 : 0); }
+	// 탄창을 가득 채운다(예비 탄약은 무한). 약실 탄은 그대로라 탄이 남은 채 재장전하면 탄창 + 1발이 된다
+	void Refill() { Ammo = GetMagazineCapacity(); }
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
@@ -98,6 +103,7 @@ private:
 
 	// shortcut: 복제하지 않는다(1인칭 총만 쏘고 센다), 멀티 점검 때 발사와 함께 서버 기준으로
 	int32 Ammo = 0;
+	bool bChambered = false;
 
 	double LastFireTime = -1.0e9;
 	FTimerHandle AutoFireTimer;

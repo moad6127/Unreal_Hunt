@@ -7,12 +7,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Weapon/HuntWeapon.h"
 
-namespace
-{
-	// 1인칭 팔 흔들림이 그림자(전신) 걸음보다 이만큼(주기 비율) 앞선다. PIE에서 그림자보다 팔이 살짝 먼저 움직이게 맞춘 값(0.5 = 좌우 반대)
-	constexpr float SwayPhaseOffset = 0.2f;
-}
-
 void UHuntFirstPersonAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
@@ -45,6 +39,9 @@ void UHuntFirstPersonAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 void UHuntFirstPersonAnimInstance::UpdateSwayTimes()
 {
+	// 1인칭 팔 흔들림이 그림자(전신) 걸음보다 이만큼(주기 비율) 앞선다. PIE에서 그림자보다 팔이 살짝 먼저 움직이게 맞춘 값(0.5 = 좌우 반대)
+	constexpr float SwayPhaseOffset = 0.2f;
+
 	// 전신 걸음 위치(0~1, Foot_L에서 시작) → 1인칭 걷기(Walk_F 4초 = 6주기)·질주(Run_02 13.33초 = 20주기) 시간. 두 애니메이션 모두 한 주기 0.667초
 	// 0.033/0.3초 = 각 애니메이션에서 총이 처음 메시 +X 끝에 닿는 시각(measure: walk_sway.txt)이라 SwayPhaseOffset 하나로 둘 다 맞춘다
 	const UAnimInstance* BodyAnim = Character->GetMesh()->GetAnimInstance();

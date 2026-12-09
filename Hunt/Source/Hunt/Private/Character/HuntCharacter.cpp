@@ -30,29 +30,12 @@ const FName AHuntCharacter::FirstPersonFireActionSlot(TEXT("FireAction"));
 
 namespace
 {
-	// 탄 수 화면 디버그 글자의 키(같은 키는 매 틱 덮어쓴다)
-	constexpr int32 AmmoDebugMessageKey = 7101;
-	// 카메라가 따라갈 뼈
-	const FName CameraHeadBone(TEXT("head"));
+	// 총 동작 애니메이션의 블렌드 인·아웃(초). 재장전이 끊은 볼트 조작이 장전 노티파이에 닿지 않는 조건이 이 값에 달려 있다(ChamberRound)
+	constexpr float ActionBlendTime = 0.2f;
 	// 조준 시 화면 중앙에 올 총의 가늠자 소켓. 조준하는 동안 팔 전체를 옮겨 이 소켓을 시선 축 위에 둔다
 	const FName SightSocketName(TEXT("Socket_Sight"));
-	// ScopeLensParameters MPC의 벡터 파라미터 이름
-	const FName ScopeLensParameterName(TEXT("ScopeLens"));
-	const FName ScopeObjectiveParameterName(TEXT("ScopeObjective"));
-	// ScopeReticleMaterial의 레티클 텍스처 파라미터 이름
-	const FName ScopeReticleTextureName(TEXT("ReticleTexture"));
-	// 다른 사람이 보는 전신 총은 ik_hand_gun 뼈에 붙인다(ABP가 hand_r을 복사해 두고, 손잡이가 다른 총은 오른손을 IK로 총에 맞춘다)
-	// 손 소켓(HandGrip_R)의 손 기준 위치·회전을 그대로 옮겨 와 손 IK가 없는 총은 손에 붙일 때와 같다
-	const FName BodyWeaponBone(TEXT("ik_hand_gun"));
-	const FName WeaponSocketName(TEXT("HandGrip_R"));
 	// 1인칭 팔에서 총을 붙일 뼈. LPSP 애니메이션은 총을 ik_hand_gun(SOCKET_Weapon)으로 움직이고 손은 그 총을 잡는다
 	const FName FirstPersonWeaponBone(TEXT("ik_hand_gun"));
-	// 1인칭 오른손 기준점: ik_hand_gun 기준 위치(회전 없음). 총의 Socket_Grip이 여기에 온다. 총과 무관하게 손에 대해 한 번 정하는 값
-	const FVector FirstPersonWeaponOffset(-2.03f, -7.11f, 1.88f);
-	// 내려다볼 때 카메라를 앞에 둘 기준 뼈
-	const FName PelvisBone(TEXT("pelvis"));
-	// 1인칭 총은 1인칭 FOV로 그리지만 화면 밖 컬링은 세상 FOV로 해서, 고배율 조준(FOV 몇 도)이면 조준선 아래 총몸이 잘린다. 30배에서 확인한 값
-	constexpr float FirstPersonWeaponBoundsScale = 10.f;
 
 	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV를 넣는다
 	// 엔진 기본 MaintainYFOV: FOV는 카메라 AspectRatio에서의 가로 값이고 세로 시야가 고정이라, 세로 기준이면 PIE 창 비율과 무관하다
@@ -75,65 +58,10 @@ namespace
 	// 조준 중 눈(카메라)~접안렌즈 거리(cm). 실제 조준경 아이 릴리프(S&B PM II 9cm). 모든 총·조준경이 이 거리로 조준한다
 	constexpr float ScopeEyeRelief = 9.f;
 
-	// 머리 뼈에서 시선 방향으로 얼마나 앞에 둘지(cm). 아래를 볼 때 하체 메시의 허리 잘린 면이 보이면 늘린다
-	constexpr float CameraForwardOffset = 15.f;
-	// 내려다볼수록 카메라를 골반보다 수평으로 최소 이만큼(cm, 똑바로 아래, 각도에 비례) 앞에 둔다. 상체가 덜 숙여지는 자세(대기 = ALS 시선 애디티브)에서도
-	// 카메라가 하체 메시 바로 위에 와서 허벅지 잘린 면이 보이지 않게 (PIE에서 맞춘 값)
-	constexpr float MinLeadOverPelvis = 40.f;
-	// 머리 위치를 따라가는 속도. 낮을수록 흔들림이 줄고 반응이 느려진다 (0 = 즉시)
-	constexpr float CameraFollowSpeed = 15.f;
-	// 카메라에서 상호작용 대상을 찾는 거리(cm)
-	constexpr float InteractDistance = 250.f;
 	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다
 	constexpr float CrouchSpeed = 150.f;
-	// 총 킥이 목표 위치로 튀어 나가는 속도. 높을수록 한 발이 날카롭게 튄다
-	constexpr float KickSnapSpeed = 30.f;
-	// 무기 흔들림: 시선 회전 속도(도/초)에 곱해 총을 반대로 기울이는 비율
-	constexpr float SwayAmount = 0.02f;
-	// 흔들림 최대 각도(도)
-	constexpr float MaxSwayAngle = 10.f;
-	// 흔들림이 목표를 따라가고 제자리로 돌아오는 속도. 낮을수록 총이 늦게 따라온다
-	constexpr float SwayInterpSpeed = 8.f;
-	// 완전 조준 시 흔들림 비율 (가늠자가 화면 중앙에서 크게 벗어나지 않게)
-	constexpr float AimSwayScale = 0.4f;
-	// 사격을 멈춘 뒤 반동이 원래 조준점으로 돌아오는 속도. 높을수록 빨리 돌아온다
-	constexpr float RecoilRecoverySpeed = 6.f;
-	// 점프·착지 때 탄퍼짐이 공중 값으로(또는 땅 값으로) 바뀌는 속도. 크로스헤어가 튀지 않게 보간한다
-	constexpr float AirSpreadInterpSpeed = 10.f;
-	// 카메라 정면으로 벽을 찾는 거리(cm). 벽이 이보다 가까워지면 총을 내리기 시작한다
-	constexpr float WallBlockStartDistance = 75.f;
-	// 벽이 이 거리(cm) 이하면 총을 다 내린다
-	constexpr float WallBlockFullDistance = 45.f;
-	// 총을 내리고 올리는 속도
-	constexpr float WallBlockInterpSpeed = 10.f;
-	// 벽 감지 시작점: 카메라에서 총이 놓이는 쪽(시선 기준 X 앞, Y 오른쪽, Z 위)으로 옮긴 위치(cm)
-	// 실제 총 위치를 쓰면 총을 내릴 때마다 벽에서 멀어져 다시 올라가며 떨리므로 카메라 기준 고정값을 쓴다
-	const FVector WallBlockSweepOffset = FVector(0.f, 15.f, -10.f);
-	// 벽 감지 구의 반경(cm). 시선이 벽과 나란해도 총열이 지나는 공간에 벽이 있으면 걸리도록
-	constexpr float WallBlockSweepRadius = 10.f;
-	// 카메라 벽 검사 구의 반경(cm). 근평면(2)보다 커야 벽이 화면에서 잘려 벽 너머가 보이지 않는다
-	constexpr float CameraWallRadius = 8.f;
-	// 카메라가 벽에서 이만큼(cm) 안쪽이면 벽 쪽 이동 입력을 막는다. 밀려난 뒤 바로 다시 들어가 앞뒤로 떨리지 않게
-	constexpr float CameraWallMargin = 5.f;
 	// 조준을 풀거나 쏜 뒤 준비 자세(총구 앞)를 유지하는 시간(초). 지나면 총을 내린다
 	constexpr float ReadyHoldTime = 2.f;
-	// 쏜 뒤 볼트 조작을 시작하기까지 조준을 유지하는 시간(Hunt·Tarkov 약 0.5초)
-	constexpr float FireActionDelay = 0.45f;
-	// 볼트 조작을 시작하며 조준을 푸는 시간(평소 풀기보다 느리게)
-	constexpr float FireActionAimReleaseTime = 0.4f;
-	// 내린 총을 드는 시간(초). 내린 채 쏘면 이만큼 든 뒤 발사한다
-	constexpr float RaiseTime = 0.2f;
-	// 총을 대기 자세로 내리는 시간(초). 드는 것보다 천천히 내려야 자연스럽다(11-24 PIE)
-	constexpr float LowerTime = 0.5f;
-	// 입력 방향이 정면에서 이 각도(도) 안일 때만 질주한다. 벗어나면 조깅/걷기 속도로 돌아간다
-	constexpr float SprintMaxAngle = 20.f;
-	// 최대 속도를 낮출 때(질주 → 조깅/걷기) 초당 줄이는 양(cm/s). 한 번에 낮추면 몸이 0.2초 만에 멈춰 이동 애니메이션 블렌드가 따라오지 못한다
-	constexpr float SpeedDownRate = 600.f;
-	// 옆·뒤로 갈 때 최대 속도 비율(정면 = 1). 이동 애니메이션 실제 속도(옆 약 0.75, 뒤 약 0.6배)에 맞춰 발 미끄러짐을 줄인다
-	constexpr float StrafeSpeedScale = 0.9f;
-	constexpr float BackwardSpeedScale = 0.6f;
-	// 키를 떼고 이 속도(cm/s) 아래가 되면 3인칭 애님이 ABP Stop 상태로 간다(ALS ShouldMove 값 150). UHuntAnimInstance가 읽는다
-	constexpr float StopBrakeSpeed = 150.f;
 }
 
 AHuntCharacter::AHuntCharacter()
@@ -271,6 +199,7 @@ void AHuntCharacter::EquipDefaultWeapon()
 	// shortcut: 기본 부착물만 따라 단다, 개조 UI(M3)로 부착물을 바꾸게 되면 1인칭 총과 같이 바꾼다
 	LensWeapon->GetAttachments()->EquipDefaultAttachments();
 	EquippedWeapon->Refill();
+	EquippedWeapon->ChamberRound();
 	// 오른손 기준점(Socket_Grip)이 총몸 부품에 있을 수 있어 부품을 단 뒤 손 자리를 다시 맞춘다
 	AttachFirstPersonWeapon();
 	AttachBodyWeapon();
@@ -333,6 +262,11 @@ AHuntWeapon* AHuntCharacter::SpawnWeapon()
 
 void AHuntCharacter::AttachFirstPersonWeapon()
 {
+	// 1인칭 오른손 기준점: ik_hand_gun 기준 위치(회전 없음). 총의 Socket_Grip이 여기에 온다. 총과 무관하게 손에 대해 한 번 정하는 값
+	static const FVector FirstPersonWeaponOffset(-2.03f, -7.11f, 1.88f);
+	// 1인칭 총은 1인칭 FOV로 그리지만 화면 밖 컬링은 세상 FOV로 해서, 고배율 조준(FOV 몇 도)이면 조준선 아래 총몸이 잘린다. 30배에서 확인한 값
+	constexpr float FirstPersonWeaponBoundsScale = 10.f;
+
 	EquippedWeapon->GetMesh()->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
 	EquippedWeapon->GetMesh()->SetBoundsScale(FirstPersonWeaponBoundsScale);
 	EquippedWeapon->AttachToComponent(FirstPersonArms, FAttachmentTransformRules::SnapToTargetNotIncludingScale, FirstPersonWeaponBone);
@@ -342,6 +276,10 @@ void AHuntCharacter::AttachFirstPersonWeapon()
 
 void AHuntCharacter::AttachBodyWeapon()
 {
+	// 다른 사람이 보는 전신 총은 ik_hand_gun 뼈에 붙인다(ABP가 hand_r을 복사해 두고, 손잡이가 다른 총은 오른손을 IK로 총에 맞춘다)
+	// 손 소켓(HandGrip_R)의 손 기준 위치·회전을 그대로 옮겨 와 손 IK가 없는 총은 손에 붙일 때와 같다
+	static const FName BodyWeaponBone(TEXT("ik_hand_gun"));
+
 	// 전신 메시 설정을 따른다: 기본은 내 화면에서 숨기고 그림자만 남김, 3인칭 테스트 BP(None)에서는 보임
 	BodyWeapon->GetMesh()->SetFirstPersonPrimitiveType(GetMesh()->FirstPersonPrimitiveType);
 	BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, BodyWeaponBone);
@@ -371,6 +309,8 @@ void AHuntCharacter::SetupLensWeapon()
 
 void AHuntCharacter::SetBodyWeaponRelaxedGrip(float RelaxedHandAlpha)
 {
+	static const FName WeaponSocketName(TEXT("HandGrip_R"));
+
 	// HandGrip_R 소켓이 오른손 기준점이다
 	const USkeletalMeshSocket* HandSocket = GetMesh()->GetSocketByName(WeaponSocketName);
 	const FTransform HandSocketTransform = HandSocket ? HandSocket->GetSocketLocalTransform() : FTransform::Identity;
@@ -407,6 +347,9 @@ void AHuntCharacter::UpdateWeaponVisibility()
 
 float AHuntCharacter::GetStopBrakeSpeed() const
 {
+	// 키를 떼고 이 속도(cm/s) 아래가 되면 3인칭 애님이 ABP Stop 상태로 간다(ALS ShouldMove 값 150). UHuntAnimInstance가 읽는다
+	constexpr float StopBrakeSpeed = 150.f;
+
 	return StopBrakeSpeed;
 }
 
@@ -417,6 +360,9 @@ const UWeaponDefinition* AHuntCharacter::GetWeaponDefinition() const
 
 bool AHuntCharacter::CanSprint(float Angle) const
 {
+	// 입력 방향이 정면에서 이 각도(도) 안일 때만 질주한다. 벗어나면 조깅/걷기 속도로 돌아간다
+	constexpr float SprintMaxAngle = 20.f;
+
 	return Stance != EHuntWeaponStance::Aiming && !bReloading && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
 }
 
@@ -436,6 +382,18 @@ float AHuntCharacter::GetCurrentSpread() const
 
 void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 {
+	// 카메라 정면으로 벽을 찾는 거리(cm). 벽이 이보다 가까워지면 총을 내리기 시작한다
+	constexpr float WallBlockStartDistance = 75.f;
+	// 벽이 이 거리(cm) 이하면 총을 다 내린다
+	constexpr float WallBlockFullDistance = 45.f;
+	// 총을 내리고 올리는 속도
+	constexpr float WallBlockInterpSpeed = 10.f;
+	// 벽 감지 시작점: 카메라에서 총이 놓이는 쪽(시선 기준 X 앞, Y 오른쪽, Z 위)으로 옮긴 위치(cm)
+	// 실제 총 위치를 쓰면 총을 내릴 때마다 벽에서 멀어져 다시 올라가며 떨리므로 카메라 기준 고정값을 쓴다
+	static const FVector WallBlockSweepOffset = FVector(0.f, 15.f, -10.f);
+	// 벽 감지 구의 반경(cm). 시선이 벽과 나란해도 총열이 지나는 공간에 벽이 있으면 걸리도록
+	constexpr float WallBlockSweepRadius = 10.f;
+
 	float Target = 0.f;
 	if (EquippedWeapon && bLowerWeaponNearWall)
 	{
@@ -457,6 +415,11 @@ void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 
 void AHuntCharacter::UpdateStance(float DeltaSeconds)
 {
+	// 내린 총을 드는 시간(초). 내린 채 쏘면 이만큼 든 뒤 발사한다
+	constexpr float RaiseTime = 0.2f;
+	// 총을 대기 자세로 내리는 시간(초). 드는 것보다 천천히 내려야 자연스럽다(11-24 PIE)
+	constexpr float LowerTime = 0.5f;
+
 	// 준비 자세: 쏘는 동안은 유지, 손을 떼고 ReadyHoldTime이 지나면 총을 내린다
 	if (Stance == EHuntWeaponStance::Ready)
 	{
@@ -474,6 +437,9 @@ void AHuntCharacter::UpdateStance(float DeltaSeconds)
 
 void AHuntCharacter::UpdateAirSpread(float DeltaSeconds)
 {
+	// 점프·착지 때 탄퍼짐이 공중 값으로(또는 땅 값으로) 바뀌는 속도. 크로스헤어가 튀지 않게 보간한다
+	constexpr float AirSpreadInterpSpeed = 10.f;
+
 	AirSpreadAlpha = FMath::FInterpTo(AirSpreadAlpha, GetCharacterMovement()->IsFalling() ? 1.f : 0.f, DeltaSeconds, AirSpreadInterpSpeed);
 }
 
@@ -493,6 +459,9 @@ void AHuntCharacter::FireAfterRaise()
 
 void AHuntCharacter::Tick(float DeltaSeconds)
 {
+	// 탄 수 화면 디버그 글자의 키(같은 키는 매 틱 덮어쓴다)
+	constexpr int32 AmmoDebugMessageKey = 7101;
+
 	Super::Tick(DeltaSeconds);
 
 	UpdateMovementSpeed(DeltaSeconds);
@@ -525,7 +494,7 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	if (GEngine && EquippedWeapon)
 	{
 		GEngine->AddOnScreenDebugMessage(AmmoDebugMessageKey, 0.f, FColor::White,
-			FString::Printf(TEXT("Ammo %d / %d%s"), EquippedWeapon->GetAmmo(), EquippedWeapon->GetMagazineCapacity(), bReloading ? TEXT("  (Reloading)") : TEXT("")));
+			FString::Printf(TEXT("Ammo %d+%d / %d%s"), EquippedWeapon->GetAmmo(), EquippedWeapon->IsChambered() ? 1 : 0, EquippedWeapon->GetMagazineCapacity(), bReloading ? TEXT("  (Reloading)") : TEXT("")));
 	}
 }
 
@@ -559,6 +528,10 @@ float AHuntCharacter::GetInputAngle(const FVector& InputDirection) const
 
 float AHuntCharacter::GetDirectionSpeedScale(float Angle) const
 {
+	// 옆·뒤로 갈 때 최대 속도 비율(정면 = 1). 이동 애니메이션 실제 속도(옆 약 0.75, 뒤 약 0.6배)에 맞춰 발 미끄러짐을 줄인다
+	constexpr float StrafeSpeedScale = 0.9f;
+	constexpr float BackwardSpeedScale = 0.6f;
+
 	return Angle <= 90.f
 		? FMath::Lerp(1.f, StrafeSpeedScale, Angle / 90.f)
 		: FMath::Lerp(StrafeSpeedScale, BackwardSpeedScale, (Angle - 90.f) / 90.f);
@@ -585,6 +558,9 @@ float AHuntCharacter::GetBaseSpeed(float Angle) const
 
 void AHuntCharacter::ApproachMaxWalkSpeed(float TargetSpeed, float DeltaSeconds)
 {
+	// 최대 속도를 낮출 때(질주 → 조깅/걷기) 초당 줄이는 양(cm/s). 한 번에 낮추면 몸이 0.2초 만에 멈춰 이동 애니메이션 블렌드가 따라오지 못한다
+	constexpr float SpeedDownRate = 600.f;
+
 	// 올릴 때는 가속(MaxAcceleration)이 이미 완만하게 하므로 바로, 내릴 때만 SpeedDownRate로 천천히
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->MaxWalkSpeed = TargetSpeed >= Movement->MaxWalkSpeed
@@ -594,6 +570,18 @@ void AHuntCharacter::ApproachMaxWalkSpeed(float TargetSpeed, float DeltaSeconds)
 
 void AHuntCharacter::UpdateHeadCameraLocation(float DeltaSeconds)
 {
+	// 카메라가 따라갈 뼈
+	static const FName CameraHeadBone(TEXT("head"));
+	// 내려다볼 때 카메라를 앞에 둘 기준 뼈
+	static const FName PelvisBone(TEXT("pelvis"));
+	// 머리 뼈에서 시선 방향으로 얼마나 앞에 둘지(cm). 아래를 볼 때 하체 메시의 허리 잘린 면이 보이면 늘린다
+	constexpr float CameraForwardOffset = 15.f;
+	// 내려다볼수록 카메라를 골반보다 수평으로 최소 이만큼(cm, 똑바로 아래, 각도에 비례) 앞에 둔다. 상체가 덜 숙여지는 자세(대기 = ALS 시선 애디티브)에서도
+	// 카메라가 하체 메시 바로 위에 와서 허벅지 잘린 면이 보이지 않게 (PIE에서 맞춘 값)
+	constexpr float MinLeadOverPelvis = 40.f;
+	// 머리 위치를 따라가는 속도. 낮을수록 흔들림이 줄고 반응이 느려진다 (0 = 즉시)
+	constexpr float CameraFollowSpeed = 15.f;
+
 	// 목표 = 머리 뼈 위치 + 시선 방향으로 얼굴 앞까지 (캡슐 기준 좌표로 변환)
 	const FTransform& CapsuleTransform = GetCapsuleComponent()->GetComponentTransform();
 	const FVector AimDirection = GetControlRotation().Vector();
@@ -613,6 +601,11 @@ void AHuntCharacter::UpdateHeadCameraLocation(float DeltaSeconds)
 
 void AHuntCharacter::UpdateCameraWall()
 {
+	// 카메라 벽 검사 구의 반경(cm). 근평면(2)보다 커야 벽이 화면에서 잘려 벽 너머가 보이지 않는다
+	constexpr float CameraWallRadius = 8.f;
+	// 카메라가 벽에서 이만큼(cm) 안쪽이면 벽 쪽 이동 입력을 막는다. 밀려난 뒤 바로 다시 들어가 앞뒤로 떨리지 않게
+	constexpr float CameraWallMargin = 5.f;
+
 	// 캡슐 중심(카메라 높이)에서 카메라까지 구 스윕. 내려다볼 때 캡슐 밖으로 나간 카메라가 벽에 들어가면
 	// 이번 프레임은 카메라를 벽 앞에 세우고 캐릭터를 뒤로 걷게 해서(이동 애니메이션 재생) 몸째 벽에서 뗀다
 	const FTransform& CapsuleTransform = GetCapsuleComponent()->GetComponentTransform();
@@ -651,6 +644,9 @@ void AHuntCharacter::UpdateCameraWall()
 
 void AHuntCharacter::UpdateAimAlpha(float DeltaSeconds)
 {
+	// 볼트 조작을 시작하며 조준을 푸는 시간(평소 풀기보다 느리게)
+	constexpr float FireActionAimReleaseTime = 0.4f;
+
 	// 조준 진행도: 총의 조준 시간 동안 일정하게 0↔1. 공중이거나 벽에 막혀 총을 내리면 조준이 풀리고, 버튼을 누르고 있으면 다시 조준한다
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
 	const bool bCanAim = Definition && !GetCharacterMovement()->IsFalling() && WallBlockAlpha < 0.1f;
@@ -689,6 +685,9 @@ FRotator AHuntCharacter::ConsumePendingRecoil(float DeltaSeconds)
 
 FRotator AHuntCharacter::ConsumeRecoilRecovery(float DeltaSeconds)
 {
+	// 사격을 멈춘 뒤 반동이 원래 조준점으로 돌아오는 속도. 높을수록 빨리 돌아온다
+	constexpr float RecoilRecoverySpeed = 6.f;
+
 	if (!PendingRecoil.IsNearlyZero(0.01f) || (EquippedWeapon && EquippedWeapon->IsAutoFiring()))
 	{
 		return FRotator::ZeroRotator;
@@ -711,6 +710,13 @@ void AHuntCharacter::UpdateCameraView(float AimBlend)
 
 void AHuntCharacter::UpdateWeaponSway(float DeltaSeconds)
 {
+	// 무기 흔들림: 시선 회전 속도(도/초)에 곱해 총을 반대로 기울이는 비율
+	constexpr float SwayAmount = 0.02f;
+	// 흔들림 최대 각도(도)
+	constexpr float MaxSwayAngle = 10.f;
+	// 흔들림이 목표를 따라가고 제자리로 돌아오는 속도. 낮을수록 총이 늦게 따라온다
+	constexpr float SwayInterpSpeed = 8.f;
+
 	// 무기 흔들림: 시선을 돌린 반대 방향으로 총을 기울였다가 보간으로 제자리로 돌린다
 	const FRotator ControlRotation = GetControlRotation();
 	if (DeltaSeconds > 0.f)
@@ -726,6 +732,9 @@ void AHuntCharacter::UpdateWeaponSway(float DeltaSeconds)
 
 void AHuntCharacter::UpdateWeaponKick(float DeltaSeconds)
 {
+	// 총 킥이 목표 위치로 튀어 나가는 속도. 높을수록 한 발이 날카롭게 튄다
+	constexpr float KickSnapSpeed = 30.f;
+
 	// 목표는 KickRecoverySpeed로 0으로 돌아가고, 현재 값은 KickSnapSpeed로 목표를 빠르게 따라간다
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
 	const float KickRecoverySpeed = Definition ? Definition->KickRecoverySpeed : 0.f;
@@ -737,6 +746,9 @@ void AHuntCharacter::UpdateWeaponKick(float DeltaSeconds)
 
 void AHuntCharacter::UpdateFirstPersonArms(float AimBlend)
 {
+	// 완전 조준 시 흔들림 비율 (가늠자가 화면 중앙에서 크게 벗어나지 않게)
+	constexpr float AimSwayScale = 0.4f;
+
 	FTransform ArmsToCamera = GetSightAlignedArmsTransform(AimBlend);
 
 	// 총(ik_hand_gun)을 중심으로 돌려 총이 화면을 가로지르지 않고 제자리에서 기울게 한다. 조준 정렬 뒤에 적용
@@ -754,6 +766,10 @@ void AHuntCharacter::UpdateFirstPersonArms(float AimBlend)
 
 void AHuntCharacter::UpdateScopeLensMask(float AimBlend)
 {
+	// ScopeLensParameters MPC의 벡터 파라미터 이름
+	static const FName ScopeLensParameterName(TEXT("ScopeLens"));
+	static const FName ScopeObjectiveParameterName(TEXT("ScopeObjective"));
+
 	if (!ScopeLensParameters)
 	{
 		return;
@@ -787,6 +803,9 @@ void AHuntCharacter::UpdateScopeLensMask(float AimBlend)
 
 void AHuntCharacter::ApplyScopeReticle()
 {
+	// ScopeReticleMaterial의 레티클 텍스처 파라미터 이름
+	static const FName ScopeReticleTextureName(TEXT("ReticleTexture"));
+
 	const UOpticAttachmentDefinition* Optic = GetEquippedOptic();
 	if (ScopeReticleInstance && Optic && Optic->Reticle)
 	{
@@ -941,6 +960,9 @@ void AHuntCharacter::UpdateInteractFocus()
 
 UHuntInteractableComponent* AHuntCharacter::FindInteractable() const
 {
+	// 카메라에서 상호작용 대상을 찾는 거리(cm)
+	constexpr float InteractDistance = 250.f;
+
 	const FVector Start = FirstPersonCamera->GetComponentLocation();
 	const FVector End = Start + GetControlRotation().Vector() * InteractDistance;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntInteract), false, this);
@@ -1071,16 +1093,20 @@ void AHuntCharacter::StopAim()
 
 void AHuntCharacter::StartReload()
 {
-	if (!EquippedWeapon || bReloading || EquippedWeapon->GetAmmo() > EquippedWeapon->GetMagazineCapacity())
+	if (!EquippedWeapon || bReloading || bBoltOpen)
 	{
 		return;
 	}
-	// 볼트 조작이 남았으면 재장전은 그 뒤로 미룬다(발사 -> 장전 -> 발사 순서를 건너뛰지 않게)
-	if (bFireActionPending || bFireActionPlaying)
+	// 탄창이 가득이면 재장전하지 않는다. 약실만 비었으면(볼트 조작 중이 아닐 때) 볼트 조작으로 장전만 한다
+	if (EquippedWeapon->GetAmmo() >= EquippedWeapon->GetMagazineCapacity())
 	{
-		bReloadQueued = true;
+		if (!EquippedWeapon->IsChambered() && EquippedWeapon->GetAmmo() > 0 && !bFireActionPending && !bFireActionPlaying)
+		{
+			StartChamberAction();
+		}
 		return;
 	}
+	CancelFireAction();
 	bReloading = true;
 	bFireAfterRaise = false;
 	EquippedWeapon->StopFire();
@@ -1088,9 +1114,37 @@ void AHuntCharacter::StartReload()
 	Stance = EHuntWeaponStance::Ready;
 	ReadyTimeLeft = ReadyHoldTime;
 
+	bEmptyReload = EquippedWeapon->GetAmmo() == 0 && !EquippedWeapon->IsChambered();
+	const float Duration = PlayWeaponActionAnims(GetReloadAnims(bEmptyReload));
+	// 1인칭 재장전 애니메이션이 없는 총은 바로 채운다(지금은 모든 총에 일반·빈 탄창 재장전이 있음)
+	if (Duration > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(ReloadTimer, this, &AHuntCharacter::FinishReload, Duration);
+	}
+	else
+	{
+		FinishReload();
+	}
+}
+
+void AHuntCharacter::CancelFireAction()
+{
+	if (!bFireActionPending && !bFireActionPlaying)
+	{
+		return;
+	}
+	// 볼트가 닫히기 전(AN_ChamberRound 전)이면 약실이 빈 채로 남아 재장전 뒤 다시 조작한다
+	GetWorldTimerManager().ClearTimer(FireActionDelayTimer);
+	GetWorldTimerManager().ClearTimer(FireActionTimer);
+	bFireActionPending = false;
+	bFireActionPlaying = false;
+	// 3인칭 상체·총 메시는 재장전 애님이 덮어쓰고, 1인칭은 슬롯이 달라 직접 멈춘다
+	FirstPersonArms->GetAnimInstance()->StopSlotAnimation(ActionBlendTime, FirstPersonFireActionSlot);
+}
+
+FHuntWeaponActionAnims AHuntCharacter::GetReloadAnims(bool bEmpty) const
+{
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	const bool bEmpty = EquippedWeapon->GetAmmo() == 0;
-	bReloadChambered = !bEmpty;
 	FHuntWeaponActionAnims Anims = bEmpty ? Definition->ReloadEmptyAnims : Definition->ReloadAnims;
 	// 손잡이가 자기 1인칭 재장전을 가지면 그것으로(총 DA에 1인칭 재장전이 있는 총만)
 	// shortcut: 손잡이 애님은 총 종류를 가리지 않는다, 재장전 애님이 있는 총이 둘 이상이 되면 총별로 나눈다
@@ -1105,39 +1159,81 @@ void AHuntCharacter::StartReload()
 	{
 		Anims.ThirdPerson = GripAnim3P;
 	}
-	const float Duration = PlayWeaponActionAnims(Anims);
-	// shortcut: 1인칭 재장전 애니메이션이 없는 총(지금은 BoltRifle)은 바로 채운다, 볼트액션 재장전 애님을 만들면 사라진다
-	if (Duration > 0.f)
-	{
-		GetWorldTimerManager().SetTimer(ReloadTimer, this, &AHuntCharacter::FinishReload, Duration);
-	}
-	else
-	{
-		FinishReload();
-	}
+	return Anims;
 }
 
 void AHuntCharacter::CompleteReload()
 {
 	if (bReloading && EquippedWeapon)
 	{
-		EquippedWeapon->Refill(bReloadChambered);
+		EquippedWeapon->Refill();
 	}
 }
 
 void AHuntCharacter::FinishReload()
 {
 	bReloading = false;
+	// 빈 탄창 재장전 중에 이미 장전됐으면(멈치 치기 노티파이) 새 탄창에서 한 발 뺀 것이라 다시 채우지 않는다
+	if (bEmptyReload && EquippedWeapon->IsChambered())
+	{
+		return;
+	}
 	// 노티파이가 없거나 재장전 몽타주가 끊겨 못 받았을 때를 위해 끝에서도 채운다(이미 찼으면 그대로)
-	EquippedWeapon->Refill(bReloadChambered);
+	EquippedWeapon->Refill();
+	if (EquippedWeapon->IsChambered())
+	{
+		return;
+	}
+	// 빈 탄창 재장전 애님은 노리쇠 멈춤 풀기까지 하므로 바로, 일반 재장전은 볼트 조작으로 장전한다
+	if (bEmptyReload)
+	{
+		EquippedWeapon->ChamberRound();
+	}
+	else
+	{
+		StartChamberAction();
+	}
+}
+
+void AHuntCharacter::ChamberRound()
+{
+	// 볼트 조작(AN_ChamberRound 0.93초)·빈 탄창 재장전(M4 멈치 치기) 중에만. 재장전이 끊은 볼트 애님은 블렌드 아웃(0.2초)해도
+	// 0.93초에 못 닿는다(0.53초부터 R을 막음). 막는 시점·블렌드 시간을 바꾸면 끊긴 애님에서 장전될 수 있다
+	if ((bFireActionPlaying || bReloading) && EquippedWeapon)
+	{
+		EquippedWeapon->ChamberRound();
+		bBoltOpen = false;
+	}
+}
+
+void AHuntCharacter::OpenBolt()
+{
+	bBoltOpen = bFireActionPlaying;
+}
+
+void AHuntCharacter::StartChamberAction()
+{
+	const UWeaponDefinition* Definition = GetWeaponDefinition();
+	// 팔이 움직이는 볼트 조작이 없는 총(M4)은 바로 장전한다
+	if (!Definition->FireAnims.FirstPerson)
+	{
+		EquippedWeapon->ChamberRound();
+		return;
+	}
+	PendingFireAnims = &Definition->FireAnims;
+	StartFireAction();
 }
 
 void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
 {
+	// 쏜 뒤 볼트 조작을 시작하기까지 조준을 유지하는 시간(Hunt·Tarkov 약 0.5초)
+	constexpr float FireActionDelay = 0.45f;
+
 	// 총만 움직이는 발사 동작(M4 노리쇠)은 바로 재생하고 조준을 그대로 둔다
 	if (!Anims.FirstPerson)
 	{
 		PlayWeaponActionAnims(Anims);
+		EquippedWeapon->ChamberRound();
 		return;
 	}
 	// 볼트 조작: 쏜 자세를 잠시 유지한다. 발사키를 누르고 있으면 뗄 때까지(StopFire)
@@ -1166,11 +1262,9 @@ void AHuntCharacter::StartFireAction()
 void AHuntCharacter::FinishFireAction()
 {
 	bFireActionPlaying = false;
-	if (bReloadQueued)
-	{
-		bReloadQueued = false;
-		StartReload();
-	}
+	bBoltOpen = false;
+	// AN_ChamberRound를 빠뜨린 애님이어도 끝까지 조작했으면 장전한다(이미 장전됐으면 그대로)
+	EquippedWeapon->ChamberRound();
 	if (bAimHeld && !bReloading)
 	{
 		Stance = EHuntWeaponStance::Aiming;
@@ -1179,18 +1273,17 @@ void AHuntCharacter::FinishFireAction()
 
 float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot)
 {
-	constexpr float BlendTime = 0.2f;
 	const float Duration = Anims.FirstPerson ? Anims.FirstPerson->GetPlayLength() : 0.f;
 	// 다른 애니메이션은 1인칭 길이에 맞춰 재생 속도를 바꾼다(1인칭이 없으면 원래 속도)
 	auto RateFor = [Duration](const UAnimSequenceBase* Anim) { return Duration > 0.f ? Anim->GetPlayLength() / Duration : 1.f; };
 
 	if (Anims.FirstPerson)
 	{
-		FirstPersonArms->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.FirstPerson, FirstPersonSlot, BlendTime, BlendTime);
+		FirstPersonArms->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.FirstPerson, FirstPersonSlot, ActionBlendTime, ActionBlendTime);
 	}
 	if (Anims.ThirdPerson)
 	{
-		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, BlendTime, BlendTime, RateFor(Anims.ThirdPerson));
+		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, ActionBlendTime, ActionBlendTime, RateFor(Anims.ThirdPerson));
 	}
 	// shortcut: 렌즈 속 복제 총(LensWeapon)은 재생하지 않는다(재장전 중에는 조준하지 않음), 저배율 렌즈로 노리쇠가 보여 어색하면 같이 재생
 	const TPair<AHuntWeapon*, UAnimSequenceBase*> WeaponAnims[] = { { EquippedWeapon.Get(), Anims.Weapon.Get() }, { BodyWeapon.Get(), Anims.BodyWeapon.Get() } };

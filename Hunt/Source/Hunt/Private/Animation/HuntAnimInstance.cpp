@@ -14,57 +14,16 @@
 namespace
 {
 	const FName FootBones[2] = {TEXT("foot_l"), TEXT("foot_r")};
-	// 서 있는 발의 높이(cm, 대기 자세 ik_foot Z). 발을 고정할 때 이 높이에 둔다
-	constexpr float StandingFootZ = 8.9f;
 
-	// 아래 값들은 에셋·ABP 설정과 맞물려 있어 따로 조절할 값이 아니다. 그쪽을 바꾸면 여기도 맞춘다
-	// 가장 빠른 이동 애니메이션 자체의 속도 = BS_Hunt_Loco_Fwd/Bwd의 최고 Speed 샘플 값 (정면 ALS 질주 / 옆·뒤 ALS 달리기)
-	constexpr float ForwardRunAnimSpeed = 600.f;
 	// 조깅 샘플(ALS 달리기) 속도. 모든 방향이 같고, 옆·뒤의 최고 속도이기도 하다
 	constexpr float JogAnimSpeed = 350.f;
 	// 걷기 샘플(ALS 걷기) 속도. 모든 방향이 같다(ALS 원본 ABP의 걷기 기준 속도)
 	constexpr float WalkAnimSpeed = 150.f;
-	// 뒤에서 옆으로 왔거나 좌우를 바로 바꿔 뒷걸음 골반(LB/RB)으로 옆걸음할 때, 이만큼(초) 지나면 앞을 보는 옆걸음(LF/RF)으로 돌아간다
-	// ABP Gait 앞↔뒤 전환 블렌드(0.5초)가 끝난 뒤가 되도록 맞춘다(ALS는 상태 가중치가 1이 된 뒤)
-	constexpr float HipsSettleTime = 0.5f;
 	// 몸과 시선이 이 이상 벌어지면 몸이 바로 따라온다
 	// 에임 오프셋(AO_MM_Rifle_Idle_Hipfire) Yaw 범위가 ±90이라 그 이상이면 상체가 시선을 못 따라가 비틀려 보인다
 	constexpr float MaxRootYawOffset = 90.f;
-	// 회전이 끝난 뒤 다음 회전까지 쉬는 시간. ABP 회전 블렌드 시간(0.2초) 이상이어야 이전 회전이 다 빠진 뒤 새로 시작해 튀지 않는다
-	constexpr float TurnRetriggerDelay = 0.2f;
-	// 기울기가 가속 변화를 따라가는 속도(ALS GroundedLeanInterpSpeed = 4)
-	constexpr float LeanInterpSpeed = 4.f;
-	// 블렌드스페이스에 넣는 방향(Direction)이 실제 이동 방향을 따라가는 속도(ALS VelocityBlendInterpSpeed = 12). 0이면 바로
-	// 높이면 반응이 빨라지고, 낮추면 방향을 바꿀 때 다리가 부드럽지만 바꾼 직후 발이 잠깐 미끄러진다
-	constexpr float DirectionInterpSpeed = 12.f;
-	// 옆 구역의 반폭(도): 90±이 값 안에서는 골반 방향(앞/뒤 블렌드스페이스)을 바꾸지 않는다(ALS 방식)
-	// 넓히면 방향을 자주 바꿔도 골반이 덜 돌지만, 블렌드스페이스가 반대 반구를 접어 읽는 만큼(최대 2배) 발이 앞뒤로 미끄러진다
-	constexpr float SideQuadrantHalfWidth = 10.f;
-	// 골반 방향은 다리가 교차하지 않은 순간(이동 애니메이션의 Feet_Crossing 커브 = 0)에 바꾼다. 그 순간을 기다리는 최대 시간(초)
-	// 걷기 한 주기(약 1.1초) 안에는 보통 그런 순간이 온다
-	constexpr float MaxHipsSwitchDelay = 1.f;
-	// 걷기·조깅 재생 속도 하한. 너무 느리게 재생하면 슬로모션처럼 보인다
-	constexpr float MinPlayRate = 0.85f;
-	// ALS 회전은 다 도는 데 1.17초로 Lyra(0.63초)보다 느려, 계속 돌아볼 때 회전이 끝나기 전에 몸이 시선에 끌려간다. 이 배율로 빨리 재생한다
-	constexpr float RelaxedTurnPlayRate = 1.6f;
 	// 몸과 시선 차이가 이 각도를 넘으면 회전 애니메이션을 시작한다
 	constexpr float TurnStartAngle = 50.f;
-	// 몸과 시선 차이가 MaxRootYawOffset에 가까울수록 회전 애니메이션을 이 배율까지 빨리 재생한다 (빠르게 돌 때 몸이 끌려가지 않게)
-	constexpr float MaxTurnPlayRate = 1.75f;
-	// 회전량 커브가 끝난 뒤(TurnYawWeight = 0) 회전 애니메이션을 이만큼(초) 더 재생해 발을 내려놓는 마무리까지 보여 준다(Lyra Turn Recovery)
-	// 그사이 몸과 시선이 다시 TurnStartAngle 이상 벌어지면 바로 끝내고 새로 돈다
-	constexpr float TurnRecoveryTime = 0.5f;
-	// 움직이는 동안 몸이 목표 방향(시선 또는 아래 이동 방향 쪽)으로 돌아가는 속도
-	constexpr float RootYawBlendOutSpeed = 5.f;
-	// 질주 상체 블렌드: 속도가 이 구간의 중간을 넘으면 SprintBlendTime 동안 질주 상체로 바뀐다
-	const FVector2D SprintBlendSpeed = FVector2D(400.f, 550.f);
-	constexpr float SprintBlendTime = 0.4f;
-	// 조준을 누르면 속도와 상관없이 질주 상체를 이 시간에 뺀다. 총 조준 시간(기본 0.25초)보다 짧아야 조준 자세가 질주 팔(총이 가슴을 가로지름) 위에 섞이지 않는다
-	constexpr float SprintToAimBlendTime = 0.15f;
-	// 서 있는 하체가 두 자세 사이를 바꾸는 시간(초) = 전환 애니메이션 재생 시간
-	constexpr float LegStanceBlendTime = 0.4f;
-	// 움직이기 시작할 때 고정을 푸는 시간(초)
-	constexpr float FootUnlockTime = 0.15f;
 }
 
 void UHuntAnimInstance::NativeInitializeAnimation()
@@ -200,6 +159,9 @@ void UHuntAnimInstance::AnimNotify_HuntStopPlantR() { RequestStopFoot(1, true); 
 
 void UHuntAnimInstance::UpdateLegStance(float DeltaSeconds)
 {
+	// 서 있는 하체가 두 자세 사이를 바꾸는 시간(초) = 전환 애니메이션 재생 시간
+	constexpr float LegStanceBlendTime = 0.4f;
+
 	// 서 있는 자세: 대기가 아니면(준비·조준) Lyra 사격 자세(왼발 앞), 대기면 ALS 기본자세(두 발 나란히)
 	// ABP Idle 하체는 전환 애니메이션(LegTransitionAnim)을 ShootingLegsTime으로 평가한다. 발 옮기기도 애니메이션에 들어 있다
 	// 마지막 한 걸음 클립이 블렌드 아웃까지 끝날 때는 클립을 고를 때의 자세로 착지한다. 그동안 자세가 바뀌면 전환 애니메이션이 클립에 가려져 발이 끌려간다
@@ -244,6 +206,11 @@ void UHuntAnimInstance::UpdateFootLock(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateFootLockSide(int32 Side, bool bStanding, float DeltaSeconds)
 {
+	// 서 있는 발의 높이(cm, 대기 자세 ik_foot Z). 발을 고정할 때 이 높이에 둔다
+	constexpr float StandingFootZ = 8.9f;
+	// 움직이기 시작할 때 고정을 푸는 시간(초)
+	constexpr float FootUnlockTime = 0.15f;
+
 	const FTransform& MeshTransform = GetOwningComponent()->GetComponentTransform();
 	FFootLock& Foot = Feet[Side];
 	FVector Target = Foot.LockedWorld;
@@ -337,6 +304,9 @@ void UHuntAnimInstance::UpdateShouldMove()
 
 void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
 {
+	// 기울기가 가속 변화를 따라가는 속도(ALS GroundedLeanInterpSpeed = 4)
+	constexpr float LeanInterpSpeed = 4.f;
+
 	const FVector Velocity = Character->GetVelocity();
 	// 기울기(ALS CalculateRelativeAccelerationAmount + InterpLeanAmount): 속도 변화(가속)를 캐릭터 기준으로 바꿔
 	// 가속 중이면 최대 가속, 감속 중이면 최대 제동으로 나눈 비율(-1~1). ABP가 ALS_N_Lean 애디티브로 몸을 그쪽으로 기울인다
@@ -355,6 +325,10 @@ void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateFoldedDirections(float DeltaSeconds)
 {
+	// 블렌드스페이스에 넣는 방향(Direction)이 실제 이동 방향을 따라가는 속도(ALS VelocityBlendInterpSpeed = 12). 0이면 바로
+	// 높이면 반응이 빨라지고, 낮추면 방향을 바꿀 때 다리가 부드럽지만 바꾼 직후 발이 잠깐 미끄러진다
+	constexpr float DirectionInterpSpeed = 12.f;
+
 	// 반대 반구의 방향은 앞뒤로 뒤집어 접는다(예: -120 → 앞쪽 -60). 두 값 모두 끊김 없이 이어진다
 	const float AbsDirection = FMath::Abs(Direction);
 	const float MirroredDirection = (Direction < 0.f ? -1.f : 1.f) * (180.f - AbsDirection);
@@ -376,12 +350,19 @@ void UHuntAnimInstance::UpdateFoldedDirections(float DeltaSeconds)
 
 float UHuntAnimInstance::GetRunAnimSpeed() const
 {
+	// 아래 값들은 에셋·ABP 설정과 맞물려 있어 따로 조절할 값이 아니다. 그쪽을 바꾸면 여기도 맞춘다
+	// 가장 빠른 이동 애니메이션 자체의 속도 = BS_Hunt_Loco_Fwd/Bwd의 최고 Speed 샘플 값 (정면 ALS 질주 / 옆·뒤 ALS 달리기)
+	constexpr float ForwardRunAnimSpeed = 600.f;
+
 	// 블렌드스페이스의 최고 속도 샘플이 정면·옆·뒤(0/90/180도)에만 있어서 그 사이는 선형으로 섞는다
 	return FMath::Lerp(ForwardRunAnimSpeed, JogAnimSpeed, FMath::Min(FMath::Abs(Direction) / 90.f, 1.f));
 }
 
 void UHuntAnimInstance::UpdateGaitBlend()
 {
+	// 걷기·조깅 재생 속도 하한. 너무 느리게 재생하면 슬로모션처럼 보인다
+	constexpr float MinPlayRate = 0.85f;
+
 	// 조깅 중이어도 걷기 샘플보다 느리면(벽에 막혀 미끄러질 때, 멈추는 중) 걷기로 바꾼다
 	// 조깅 블렌드스페이스는 조깅 샘플 속도로 고정되어 느리면 큰 보폭을 슬로모션으로 밟는다
 	bRunGait = Character->IsRunGait() && GroundSpeed > WalkAnimSpeed;
@@ -400,6 +381,10 @@ float UHuntAnimInstance::GetFeetSideGap() const
 
 void UHuntAnimInstance::UpdateMovingBackward(float DeltaSeconds)
 {
+	// 골반 방향은 다리가 교차하지 않은 순간(이동 애니메이션의 Feet_Crossing 커브 = 0)에 바꾼다. 그 순간을 기다리는 최대 시간(초)
+	// 걷기 한 주기(약 1.1초) 안에는 보통 그런 순간이 온다
+	constexpr float MaxHipsSwitchDelay = 1.f;
+
 	if (!bShouldMove)
 	{
 		HipsSwitchWaitTime = 0.f;
@@ -431,6 +416,13 @@ void UHuntAnimInstance::UpdateMovingBackward(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 {
+	// 뒤에서 옆으로 왔거나 좌우를 바로 바꿔 뒷걸음 골반(LB/RB)으로 옆걸음할 때, 이만큼(초) 지나면 앞을 보는 옆걸음(LF/RF)으로 돌아간다
+	// ABP Gait 앞↔뒤 전환 블렌드(0.5초)가 끝난 뒤가 되도록 맞춘다(ALS는 상태 가중치가 1이 된 뒤)
+	constexpr float HipsSettleTime = 0.5f;
+	// 옆 구역의 반폭(도): 90±이 값 안에서는 골반 방향(앞/뒤 블렌드스페이스)을 바꾸지 않는다(ALS 방식)
+	// 넓히면 방향을 자주 바꿔도 골반이 덜 돌지만, 블렌드스페이스가 반대 반구를 접어 읽는 만큼(최대 2배) 발이 앞뒤로 미끄러진다
+	constexpr float SideQuadrantHalfWidth = 10.f;
+
 	// ALS 방식(Directional States): 캐릭터 정면 기준 이동 방향을 앞·옆·뒤 구역으로 나눈다
 	// 앞 구역이면 앞걸음, 뒤 구역이면 뒷걸음. 옆 구역에 들어오면 일단 지금 골반 방향을 유지하고(뒤에서 왔으면 LB/RB),
 	// 좌우를 바로 뒤집을 때는 골반 상태를 그대로 두고 블렌드스페이스 방향 보간(UpdateFoldedDirections)이 정면/정뒤를 지나 이어지게 한다
@@ -451,6 +443,12 @@ void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 
 void UHuntAnimInstance::UpdateSprintBlend(float DeltaSeconds)
 {
+	// 질주 상체 블렌드: 속도가 이 구간의 중간을 넘으면 SprintBlendTime 동안 질주 상체로 바뀐다
+	static const FVector2D SprintBlendSpeed = FVector2D(400.f, 550.f);
+	constexpr float SprintBlendTime = 0.4f;
+	// 조준을 누르면 속도와 상관없이 질주 상체를 이 시간에 뺀다. 총 조준 시간(기본 0.25초)보다 짧아야 조준 자세가 질주 팔(총이 가슴을 가로지름) 위에 섞이지 않는다
+	constexpr float SprintToAimBlendTime = 0.15f;
+
 	// 조준 중에는 속도가 아직 질주 속도에서 줄어드는 중이어도 질주 상체를 쓰지 않는다
 	const bool bAiming = Character->GetAimBlend() > 0.f;
 	const bool bSprinting = !bAiming && GroundSpeed > (SprintBlendSpeed.X + SprintBlendSpeed.Y) * 0.5f;
@@ -533,6 +531,9 @@ void UHuntAnimInstance::UpdateAimPitch()
 
 void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)
 {
+	// ALS 회전은 다 도는 데 1.17초로 Lyra(0.63초)보다 느려, 계속 돌아볼 때 회전이 끝나기 전에 몸이 시선에 끌려간다. 이 배율로 빨리 재생한다
+	constexpr float RelaxedTurnPlayRate = 1.6f;
+
 	const bool bCanTurn = !bShouldMove && !bIsFalling;
 	UpdateRootYawOffset(DeltaSeconds, bCanTurn);
 	AdvanceTurnTimers(DeltaSeconds);
@@ -564,6 +565,9 @@ void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn)
 {
+	// 움직이는 동안 몸이 목표 방향(시선 또는 아래 이동 방향 쪽)으로 돌아가는 속도
+	constexpr float RootYawBlendOutSpeed = 5.f;
+
 	const float ActorYaw = Character->GetActorRotation().Yaw;
 	const float YawDelta = FRotator::NormalizeAxis(ActorYaw - PrevActorYaw);
 	PrevActorYaw = ActorYaw;
@@ -609,6 +613,9 @@ float UHuntAnimInstance::GetMoveYawOffset() const
 
 void UHuntAnimInstance::AdvanceTurnTimers(float DeltaSeconds)
 {
+	// 몸과 시선 차이가 MaxRootYawOffset에 가까울수록 회전 애니메이션을 이 배율까지 빨리 재생한다 (빠르게 돌 때 몸이 끌려가지 않게)
+	constexpr float MaxTurnPlayRate = 1.75f;
+
 	// 회전이 끝난 뒤(TurnDirection = 0)에도 시간을 흘려, Idle로 블렌드되는 동안 나가는 회전 포즈가 발을 든 채 멈추지 않게 한다. 0으로 되돌리는 건 TryStartTurn
 	const float Lag = TurnDirection != 0 ? FMath::Clamp(FMath::GetRangePct(TurnStartAngle, MaxRootYawOffset, FMath::Abs(RootYawOffset)), 0.f, 1.f) : 0.f;
 	TurnTime += DeltaSeconds * FMath::Lerp(1.f, MaxTurnPlayRate, Lag);
@@ -617,6 +624,10 @@ void UHuntAnimInstance::AdvanceTurnTimers(float DeltaSeconds)
 
 void UHuntAnimInstance::ApplyTurnYawCurve()
 {
+	// 회전량 커브가 끝난 뒤(TurnYawWeight = 0) 회전 애니메이션을 이만큼(초) 더 재생해 발을 내려놓는 마무리까지 보여 준다(Lyra Turn Recovery)
+	// 그사이 몸과 시선이 다시 TurnStartAngle 이상 벌어지면 바로 끝내고 새로 돈다
+	constexpr float TurnRecoveryTime = 0.5f;
+
 	static const FName TurnYawWeightCurve(TEXT("TurnYawWeight"));
 	static const FName RemainingTurnYawCurve(TEXT("RemainingTurnYaw"));
 
@@ -644,6 +655,9 @@ void UHuntAnimInstance::ApplyTurnYawCurve()
 
 void UHuntAnimInstance::EndTurn()
 {
+	// 회전이 끝난 뒤 다음 회전까지 쉬는 시간. ABP 회전 블렌드 시간(0.2초) 이상이어야 이전 회전이 다 빠진 뒤 새로 시작해 튀지 않는다
+	constexpr float TurnRetriggerDelay = 0.2f;
+
 	TurnDirection = 0;
 	bTurnRecovering = false;
 	TurnCooldown = TurnRetriggerDelay;

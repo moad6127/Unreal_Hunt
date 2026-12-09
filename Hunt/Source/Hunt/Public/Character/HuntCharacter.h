@@ -79,6 +79,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void CompleteReload();
 
+	// 장전 시점(1인칭 볼트 조작 애님의 AN_ChamberRound 노티파이: 볼트가 새 탄을 물고 닫힘)에 탄창에서 약실로 한 발 옮긴다
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void ChamberRound();
+
+	// 노리쇠가 뒤로 빠져 약실이 열린 시점(볼트 조작 애님의 AN_BoltOpen 노티파이). 장전될 때까지 재장전을 무시한다
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void OpenBolt();
+
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
 	static const FName FirstPersonActionSlot;
 	static const FName ThirdPersonActionSlot;
@@ -201,8 +209,15 @@ private:
 	void StopFire();
 	void StartAim();
 	void StopAim();
-	// 탄창이 덜 찼으면 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다
+	// 탄창이 덜 찼으면 볼트 조작을 끊고 바로 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다.
+	// 끝났을 때 약실이 비어 있으면 볼트 조작으로 장전한다(탄창이 가득이고 약실만 비었으면 볼트 조작만)
 	void StartReload();
+	// 볼트 조작을 기다리거나 하는 중이면 끊는다(타이머·상태 정리, 1인칭 발사 동작 슬롯 정지)
+	void CancelFireAction();
+	// 재장전 애님(총 DA의 일반·빈 탄창). 손잡이가 자기 재장전 애님을 가지면 그것으로 바꾼다
+	FHuntWeaponActionAnims GetReloadAnims(bool bEmpty) const;
+	// 볼트 조작 애님(총 DA의 FireAnims)을 기다림 없이 재생해 장전한다
+	void StartChamberAction();
 	void FinishReload();
 	void StartFireAction();
 	void FinishFireAction();
@@ -324,8 +339,8 @@ private:
 	// 재장전 중에는 쏘기·조준·질주를 막고 준비 자세를 유지한다
 	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
 	bool bReloading = false;
-	// 재장전을 시작할 때 약실에 탄이 있었는지(있으면 탄창 + 1발로 채운다)
-	bool bReloadChambered = false;
+	// 빈 탄창 재장전(탄창 0, 약실 빔)인지. 빈 탄창 재장전 애님은 노리쇠 멈춤 풀기까지 하므로 끝나면 바로 장전한다
+	bool bEmptyReload = false;
 	FTimerHandle ReloadTimer;
 
 	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
@@ -333,15 +348,14 @@ private:
 
 	// 팔이 움직이는 발사 동작(볼트 조작) 중에는 조준을 막고 준비 자세를 유지한다
 	bool bFireActionPlaying = false;
+	// 볼트 조작 중 약실이 열려 있음(OpenBolt ~ ChamberRound). 이 동안 누른 재장전은 무시한다
+	bool bBoltOpen = false;
 	FTimerHandle FireActionTimer;
 
 	// 쏜 뒤 볼트 조작을 기다리는 중(조준 유지, 발사 막음). 타이머가 끝나고 발사키를 떼면 조작을 시작한다
 	bool bFireActionPending = false;
 	const FHuntWeaponActionAnims* PendingFireAnims = nullptr;
 	FTimerHandle FireActionDelayTimer;
-
-	// 볼트 조작을 기다리거나 하는 중에 누른 재장전. 조작이 끝나면(FinishFireAction) 시작한다
-	bool bReloadQueued = false;
 
 	// 머리를 보간으로 따라가는 카메라 위치(캡슐 기준)
 	FVector HeadCameraLocation = FVector::ZeroVector;

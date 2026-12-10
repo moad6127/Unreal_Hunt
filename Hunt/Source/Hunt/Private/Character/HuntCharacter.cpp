@@ -32,6 +32,8 @@ namespace
 {
 	// 총 동작 애니메이션의 블렌드 인·아웃(초). 재장전이 끊은 볼트 조작이 장전 노티파이에 닿지 않는 조건이 이 값에 달려 있다(ChamberRound)
 	constexpr float ActionBlendTime = 0.2f;
+	// 3인칭 총 동작의 블렌드 인(초). 몽타주가 상체를 덮는 동안 위아래 시선(AO)이 빠지므로, 위아래를 보다 들어갈 때 상체가 확 끌려오지 않게 늦춘다(12-09)
+	constexpr float ThirdPersonActionBlendInTime = 0.35f;
 	// 조준 시 화면 중앙에 올 총의 가늠자 소켓. 조준하는 동안 팔 전체를 옮겨 이 소켓을 시선 축 위에 둔다
 	const FName SightSocketName(TEXT("Socket_Sight"));
 	// 1인칭 팔에서 총을 붙일 뼈. LPSP 애니메이션은 총을 ik_hand_gun(SOCKET_Weapon)으로 움직이고 손은 그 총을 잡는다
@@ -286,6 +288,13 @@ void AHuntCharacter::AttachBodyWeapon()
 	SetBodyWeaponRelaxedGrip(0.f);
 }
 
+void AHuntCharacter::AttachBodyWeaponToLeftHand()
+{
+	// 볼트 조작 애님은 왼손을 총 Socket_LeftHand에 고정해 두었으므로, 지금 자리 그대로 붙이면 오른손이 떠나도 총이 받침 손에 남는다
+	static const FName LeftHandBone(TEXT("hand_l"));
+	BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepWorldTransform, LeftHandBone);
+}
+
 void AHuntCharacter::SetupLensWeapon()
 {
 	// 1인칭 총에 붙여 킥·흔들림·조준 정렬을 같이 따라간다(앞 렌즈 시점 보정은 UpdateLensWeaponView). 1인칭이 아닌 보통 물체라 세상 FOV로 그려져,
@@ -309,6 +318,11 @@ void AHuntCharacter::SetupLensWeapon()
 
 void AHuntCharacter::SetBodyWeaponRelaxedGrip(float RelaxedHandAlpha)
 {
+	BodyWeapon->GetRootComponent()->SetRelativeTransform(GetBodyWeaponGrip(RelaxedHandAlpha));
+}
+
+FTransform AHuntCharacter::GetBodyWeaponGrip(float RelaxedHandAlpha) const
+{
 	static const FName WeaponSocketName(TEXT("HandGrip_R"));
 
 	// HandGrip_R 소켓이 오른손 기준점이다
@@ -321,7 +335,7 @@ void AHuntCharacter::SetBodyWeaponRelaxedGrip(float RelaxedHandAlpha)
 		// 대기 손 소켓 = 총 공간의 손이므로 그 역이 손 공간의 총이다
 		Grip.BlendWith(RelaxedHand.Inverse(), RelaxedHandAlpha);
 	}
-	BodyWeapon->GetRootComponent()->SetRelativeTransform(Grip);
+	return Grip;
 }
 
 void AHuntCharacter::NotifyControllerChanged()
@@ -1283,7 +1297,7 @@ float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims,
 	}
 	if (Anims.ThirdPerson)
 	{
-		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, ActionBlendTime, ActionBlendTime, RateFor(Anims.ThirdPerson));
+		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, ThirdPersonActionBlendInTime, ActionBlendTime, RateFor(Anims.ThirdPerson));
 	}
 	// shortcut: 렌즈 속 복제 총(LensWeapon)은 재생하지 않는다(재장전 중에는 조준하지 않음), 저배율 렌즈로 노리쇠가 보여 어색하면 같이 재생
 	const TPair<AHuntWeapon*, UAnimSequenceBase*> WeaponAnims[] = { { EquippedWeapon.Get(), Anims.Weapon.Get() }, { BodyWeapon.Get(), Anims.BodyWeapon.Get() } };

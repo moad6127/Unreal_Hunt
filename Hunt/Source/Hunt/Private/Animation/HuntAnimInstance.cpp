@@ -474,6 +474,17 @@ void UHuntAnimInstance::UpdateStanceAlphas()
 	AimOffsetAlpha = 1.f - FMath::Max(FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha), WallBlockAlpha);
 }
 
+// 볼트 조작 중 전신 총은 왼손(hand_l)에 붙어 있다. 그 총의 손잡이를 손 IK 목표로 삼으면 손이 자기 총을 따라가거나 튀므로,
+// ik_hand_gun에 붙어 있었다면 총이 있었을 자리로 옮기는 변환을 준다(블렌드 아웃 뒤 되돌려 붙일 때 손·총이 이미 그 자리). 평소에는 항등
+static FTransform GetGunBoneGripCorrection(const AHuntCharacter* Character, const AHuntWeapon* Weapon, const FTransform& GunBoneTransform, float RelaxedHandAlpha)
+{
+	if (Weapon->GetRootComponent()->GetAttachSocketName() == TEXT("ik_hand_gun"))
+	{
+		return FTransform::Identity;
+	}
+	return Weapon->GetActorTransform().Inverse() * (Character->GetBodyWeaponGrip(RelaxedHandAlpha) * GunBoneTransform);
+}
+
 void UHuntAnimInstance::UpdateLeftHandIK()
 {
 	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
@@ -483,10 +494,11 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 	LeftHandIKAlpha = bHasWeapon ? GripAlpha : 0.f;
 	// 대기 자세 팔이 실제로 섞인 정도: ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다
 	const float RelaxedArmsAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
+	const FTransform GunBoneTransform = bHasWeapon ? GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")) : FTransform::Identity;
+	const FTransform ToGunBoneGrip = bHasWeapon ? GetGunBoneGripCorrection(Character, Weapon, GunBoneTransform, RelaxedArmsAlpha) : FTransform::Identity;
 	if (bHasWeapon)
 	{
-		const FTransform GunBoneTransform = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun"));
-		LeftHandIKLocation = GunBoneTransform.InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
+		LeftHandIKLocation = GunBoneTransform.InverseTransformPosition(ToGunBoneGrip.TransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha)));
 	}
 
 	const UGripAttachmentDefinition* Grip = bHasWeapon ? Weapon->GetGrip() : nullptr;
@@ -496,7 +508,7 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 	LeftHandGripAlpha = bGripHand ? GripAlpha : 0.f;
 	if (bGripHand)
 	{
-		LeftHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(GripRotation).Rotator();
+		LeftHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(ToGunBoneGrip.TransformRotation(GripRotation)).Rotator();
 	}
 }
 
@@ -511,12 +523,18 @@ void UHuntAnimInstance::UpdateRightHandIK()
 	{
 		// 대기 팔 경로는 질주도 쓴다(UpdateLeftHandIK와 같은 값)
 		RightHandRelaxedAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
-		Character->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
+		// 볼트 조작 중 왼손(hand_l)에 붙은 총은 자리를 덮어쓰지 않는다
+		if (Weapon->GetRootComponent()->GetAttachSocketName() == TEXT("ik_hand_gun"))
+		{
+			Character->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
+		}
 	}
 	RightHandIKAlpha = bRightHand ? (1.f - RightHandRelaxedAlpha) * (1.f - GetSlotMontageGlobalWeight(AHuntCharacter::ThirdPersonActionSlot)) : 0.f;
 	if (bRightHand)
 	{
-		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformPosition(GripTransform.GetLocation());
+		const FTransform GunBoneTransform = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun"));
+		GripTransform = GripTransform * GetGunBoneGripCorrection(Character, Weapon, GunBoneTransform, RightHandRelaxedAlpha);
+		RightHandIKLocation = GunBoneTransform.InverseTransformPosition(GripTransform.GetLocation());
 		RightHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(GripTransform.GetRotation()).Rotator();
 	}
 }

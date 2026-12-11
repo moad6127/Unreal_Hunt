@@ -278,7 +278,8 @@ void AHuntCharacter::AttachFirstPersonWeapon()
 
 void AHuntCharacter::AttachBodyWeapon()
 {
-	// 다른 사람이 보는 전신 총은 ik_hand_gun 뼈에 붙인다(ABP가 hand_r을 복사해 두고, 손잡이가 다른 총은 오른손을 IK로 총에 맞춘다)
+	// 다른 사람이 보는 전신 총은 ik_hand_gun 뼈에 붙인다(ABP가 weapon_r을 복사해 두고, 손잡이가 다른 총은 오른손을 IK로 총에 맞춘다).
+	// weapon_r은 ABP가 평소 hand_r에 고정하므로 아래 자리는 손 기준이고, 손이 총을 놓는 클립은 weapon_r에 총 위치를 굽는다
 	// 손 소켓(HandGrip_R)의 손 기준 위치·회전을 그대로 옮겨 와 손 IK가 없는 총은 손에 붙일 때와 같다
 	static const FName BodyWeaponBone(TEXT("ik_hand_gun"));
 
@@ -286,13 +287,6 @@ void AHuntCharacter::AttachBodyWeapon()
 	BodyWeapon->GetMesh()->SetFirstPersonPrimitiveType(GetMesh()->FirstPersonPrimitiveType);
 	BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, BodyWeaponBone);
 	SetBodyWeaponRelaxedGrip(0.f);
-}
-
-void AHuntCharacter::AttachBodyWeaponToLeftHand()
-{
-	// 볼트 조작 애님은 왼손을 총 Socket_LeftHand에 고정해 두었으므로, 지금 자리 그대로 붙이면 오른손이 떠나도 총이 받침 손에 남는다
-	static const FName LeftHandBone(TEXT("hand_l"));
-	BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepWorldTransform, LeftHandBone);
 }
 
 void AHuntCharacter::SetupLensWeapon()

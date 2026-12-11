@@ -89,12 +89,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void OpenBolt();
 
-	// 3인칭 볼트 조작 동안(전신 애님의 BP 노티파이 스테이트) 전신 총을 왼손(hand_l)에 지금 자리 그대로 붙인다. 끝나면 AttachBodyWeapon으로 되돌린다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void AttachBodyWeaponToLeftHand();
-
-	// 전신 총을 ik_hand_gun에 붙인다(평소 자리)
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	// 전신 총을 ik_hand_gun에 붙인다. ABP가 ik_hand_gun에 weapon_r을 복사한다(평소엔 손 자리, 손이 총을 놓는 클립은 weapon_r에 총 위치를 구움)
 	void AttachBodyWeapon();
 
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)

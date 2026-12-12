@@ -219,9 +219,7 @@ private:
 	void StartReload();
 	// 볼트 조작을 기다리거나 하는 중이면 끊는다(타이머·상태 정리, 1인칭 발사 동작 슬롯 정지)
 	void CancelFireAction();
-	// 재장전 애님(총 DA의 일반·빈 탄창). 손잡이가 자기 재장전 애님을 가지면 그것으로 바꾼다
-	FHuntWeaponActionAnims GetReloadAnims(bool bEmpty) const;
-	// 볼트 조작 애님(총 DA의 FireAnims)을 기다림 없이 재생해 장전한다
+	// 볼트 조작 애님(FireAnims)을 기다림 없이 재생해 장전한다
 	void StartChamberAction();
 	void FinishReload();
 	void StartFireAction();
@@ -247,8 +245,6 @@ private:
 	void ApplyScopeReticle();
 	// 총 계열 애님 레이어(총몸 → 총 DA)를 전신·1인칭 팔 애님에 연결한다
 	void LinkWeaponAnimLayers();
-	// 장착된 총몸 (없으면 nullptr)
-	const class UChassisAttachmentDefinition* GetEquippedChassis() const;
 
 	// 이동 속도·걸음 상태
 	void UpdateMovementSpeed(float DeltaSeconds);

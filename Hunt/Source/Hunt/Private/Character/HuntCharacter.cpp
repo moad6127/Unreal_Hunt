@@ -13,7 +13,6 @@
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/Attachment/OpticAttachmentDefinition.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
-#include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Weapon/WeaponDefinition.h"
@@ -226,14 +225,9 @@ void AHuntCharacter::LinkWeaponAnimLayers()
 	}
 }
 
-const UChassisAttachmentDefinition* AHuntCharacter::GetEquippedChassis() const
-{
-	return EquippedWeapon ? Cast<UChassisAttachmentDefinition>(EquippedWeapon->GetAttachments()->GetEquippedAttachment(EHuntAttachmentSlot::Chassis)) : nullptr;
-}
-
 TSubclassOf<UAnimInstance> AHuntCharacter::GetThirdPersonAnimLayers() const
 {
-	const UChassisAttachmentDefinition* Chassis = GetEquippedChassis();
+	const UChassisAttachmentDefinition* Chassis = EquippedWeapon ? EquippedWeapon->GetChassis() : nullptr;
 	if (Chassis && Chassis->ThirdPersonAnimLayers)
 	{
 		return Chassis->ThirdPersonAnimLayers;
@@ -244,7 +238,7 @@ TSubclassOf<UAnimInstance> AHuntCharacter::GetThirdPersonAnimLayers() const
 
 TSubclassOf<UAnimInstance> AHuntCharacter::GetFirstPersonAnimLayers() const
 {
-	const UChassisAttachmentDefinition* Chassis = GetEquippedChassis();
+	const UChassisAttachmentDefinition* Chassis = EquippedWeapon ? EquippedWeapon->GetChassis() : nullptr;
 	if (Chassis && Chassis->FirstPersonAnimLayers)
 	{
 		return Chassis->FirstPersonAnimLayers;
@@ -1123,7 +1117,7 @@ void AHuntCharacter::StartReload()
 	ReadyTimeLeft = ReadyHoldTime;
 
 	bEmptyReload = EquippedWeapon->GetAmmo() == 0 && !EquippedWeapon->IsChambered();
-	const float Duration = PlayWeaponActionAnims(GetReloadAnims(bEmptyReload));
+	const float Duration = PlayWeaponActionAnims(EquippedWeapon->GetActionAnims(bEmptyReload ? &FHuntWeaponActionAnimSet::ReloadEmptyAnims : &FHuntWeaponActionAnimSet::ReloadAnims));
 	// 1인칭 재장전 애니메이션이 없는 총은 바로 채운다(지금은 모든 총에 일반·빈 탄창 재장전이 있음)
 	if (Duration > 0.f)
 	{
@@ -1148,26 +1142,6 @@ void AHuntCharacter::CancelFireAction()
 	bFireActionPlaying = false;
 	// 3인칭 상체·총 메시는 재장전 애님이 덮어쓰고, 1인칭은 슬롯이 달라 직접 멈춘다
 	FirstPersonArms->GetAnimInstance()->StopSlotAnimation(ActionBlendTime, FirstPersonFireActionSlot);
-}
-
-FHuntWeaponActionAnims AHuntCharacter::GetReloadAnims(bool bEmpty) const
-{
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	FHuntWeaponActionAnims Anims = bEmpty ? Definition->ReloadEmptyAnims : Definition->ReloadAnims;
-	// 손잡이가 자기 1인칭 재장전을 가지면 그것으로(총 DA에 1인칭 재장전이 있는 총만)
-	// shortcut: 손잡이 애님은 총 종류를 가리지 않는다, 재장전 애님이 있는 총이 둘 이상이 되면 총별로 나눈다
-	const UGripAttachmentDefinition* Grip = EquippedWeapon->GetGrip();
-	UAnimSequence* GripAnim = Grip ? (bEmpty ? Grip->FirstPersonReloadEmpty : Grip->FirstPersonReload).Get() : nullptr;
-	if (GripAnim && Anims.FirstPerson)
-	{
-		Anims.FirstPerson = GripAnim;
-	}
-	UAnimSequence* GripAnim3P = Grip ? (bEmpty ? Grip->ThirdPersonReloadEmpty : Grip->ThirdPersonReload).Get() : nullptr;
-	if (GripAnim3P && Anims.ThirdPerson)
-	{
-		Anims.ThirdPerson = GripAnim3P;
-	}
-	return Anims;
 }
 
 void AHuntCharacter::CompleteReload()
@@ -1221,14 +1195,14 @@ void AHuntCharacter::OpenBolt()
 
 void AHuntCharacter::StartChamberAction()
 {
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
+	const FHuntWeaponActionAnims& FireAnims = EquippedWeapon->GetActionAnims(&FHuntWeaponActionAnimSet::FireAnims);
 	// 팔이 움직이는 볼트 조작이 없는 총(M4)은 바로 장전한다
-	if (!Definition->FireAnims.FirstPerson)
+	if (!FireAnims.FirstPerson)
 	{
 		EquippedWeapon->ChamberRound();
 		return;
 	}
-	PendingFireAnims = &Definition->FireAnims;
+	PendingFireAnims = &FireAnims;
 	StartFireAction();
 }
 

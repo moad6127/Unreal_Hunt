@@ -26,6 +26,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Animation")
 	TSubclassOf<UAnimInstance> FirstPersonAnimLayers;
 
+	// 손 자세가 이 총몸에 맞춰진 발사·재장전 동작 애님. 총 DA의 목록보다 먼저 본다(규칙은 FHuntWeaponActionAnimSet)
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	TArray<FHuntWeaponActionAnimSet> ActionAnimSets;
+
 	// 손잡이가 따로인 총몸(메시에 Socket_PistolGrip이 있음)의 기본 손잡이. 총몸을 달 때 손잡이가 비어 있으면 단다.
 	// 손잡이가 일체형인 총몸(나무 몸통)은 비운다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")

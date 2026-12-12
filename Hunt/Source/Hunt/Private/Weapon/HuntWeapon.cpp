@@ -3,6 +3,7 @@
 
 #include "Weapon/HuntWeapon.h"
 #include "Character/HuntCharacter.h"
+#include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Weapon/Attachment/MagazineAttachmentDefinition.h"
 #include "Weapon/HuntProjectile.h"
@@ -45,9 +46,39 @@ void AHuntWeapon::OnConstruction(const FTransform& Transform)
 	Mesh->SetSkeletalMesh(Definition ? Definition->Mesh : nullptr);
 }
 
+const UChassisAttachmentDefinition* AHuntWeapon::GetChassis() const
+{
+	return Cast<UChassisAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Chassis));
+}
+
 const UGripAttachmentDefinition* AHuntWeapon::GetGrip() const
 {
 	return Cast<UGripAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Underbarrel));
+}
+
+const FHuntWeaponActionAnims& AHuntWeapon::GetActionAnims(FHuntWeaponActionAnims FHuntWeaponActionAnimSet::* Action) const
+{
+	static const FHuntWeaponActionAnims NoAnims;
+	const FGameplayTagContainer WeaponTags = Attachments->GetWeaponTags();
+	const UChassisAttachmentDefinition* Chassis = GetChassis();
+	const TArray<FHuntWeaponActionAnimSet>* SetLists[] = { Chassis ? &Chassis->ActionAnimSets : nullptr, &Definition->ActionAnimSets };
+	for (const TArray<FHuntWeaponActionAnimSet>* Sets : SetLists)
+	{
+		if (!Sets)
+		{
+			continue;
+		}
+		for (const FHuntWeaponActionAnimSet& Set : *Sets)
+		{
+			const FHuntWeaponActionAnims& Anims = Set.*Action;
+			const bool bHasAnim = Anims.FirstPerson || Anims.ThirdPerson || Anims.Weapon || Anims.BodyWeapon;
+			if (bHasAnim && WeaponTags.HasAll(Set.RequiredTags))
+			{
+				return Anims;
+			}
+		}
+	}
+	return NoAnims;
 }
 
 FVector AHuntWeapon::GetLeftHandGripLocation(float AimAlpha, float RelaxedAlpha) const
@@ -237,7 +268,7 @@ void AHuntWeapon::Shoot()
 
 	if (Character)
 	{
-		Character->PlayFireActionAnims(Ammo > 0 ? Definition->FireAnims : Definition->FireEmptyAnims);
+		Character->PlayFireActionAnims(GetActionAnims(Ammo > 0 ? &FHuntWeaponActionAnimSet::FireAnims : &FHuntWeaponActionAnimSet::FireEmptyAnims));
 	}
 }
 

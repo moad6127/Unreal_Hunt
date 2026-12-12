@@ -94,6 +94,7 @@ theHunter: Call of the Wild 스타일 사냥 게임에 **총기 부착물(스코
 ### 설계 원칙
 
 - **스탯:** 반동, 탄퍼짐, 조준 속도(ADS), 스코프 배율, 소음. 필요한게 있다면 사용자에게 필요를 설명한후 허락을 하면 추가한다.
+- **동작 애님(발사·재장전) 고르기:** 총 구성 태그로 고른다. 총몸 DA → 총 DA의 `ActionAnimSets`(항목 = `RequiredTags` + 동작별 애님)에서 동작마다 태그가 맞고 칸이 비어 있지 않은 첫 항목(`AHuntWeapon::GetActionAnims`). 손잡이 DA는 애님 대신 모양 태그(`Grip.Shape.*`)만 준다. 새 총은 자기 목록만, 같은 모양 손잡이는 추가 작업 없음.
 - **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹. SceneCapture(PIP)는 성능 비용 때문에 쓰지 않는다. 배율은 실제 시야 기준: 조준 중 접안렌즈 원이 조준경의 실제 시야(`FieldOfViewAt100mAt1x / Magnification`, 100m에서 보이는 폭)를 정확히 보이도록 세상 FOV를 정한다(`AHuntCharacter::GetAimFOV`, 레티클 mil = 실제 mil). 조준 중 접안렌즈는 모든 총에서 눈 거리 9cm(`ScopeEyeRelief`, 조준 정렬이 팔을 앞뒤로도 옮김)·렌즈 지름 화면 높이 70%(`ScopeLensScreenRadius`)로 같게 보인다. 스코프 섀도는 접안렌즈 원과 앞 렌즈(`MPC_ScopeLens`의 `ScopeObjective`) 원이 겹치는 곳만 밝게 한다(`M_ScopeReticle`, 세기 `ShadowGain` 1 = 실제). 렌즈 원 안의 1인칭 총·팔은 `MF_ScopeLensMask`가 자르고, 대신 세상 FOV로 그리는 복제 총(`LensWeapon`, Custom Primitive Data 0 = 1)을 앞 렌즈 시점으로 당겨 보여 준다(저배율에서만 총열이 보임).
 - **조준(ADS) 중 이동 제한 (예정):** ADS 중에는 달리기를 할 수 없고, 걷기 속도도 평소보다 더 낮춘다. 따라서 달리기 애니메이션은 조준하지 않은 상태(허리 사격 자세)에서만 쓰인다.
 - **발사 방향과 영점(Zeroing, M2 예정):** 탄은 총구에서 나가고, 방향은 카메라 중앙 트레이스로 찾은 조준점을 향한다(`AHuntWeapon::GetAimDirection`, M1 구현). M2에서 스코프와 함께 영점을 넣는다: 조준점 거리를 영점 거리로 제한하고 그 거리의 낙차(½·g·t²)만큼 조준점을 올린다. 영점 거리보다 가까우면 크로스헤어에 정확히 맞고, 멀면 탄이 자연스럽게 떨어진다. 영점 거리는 스코프 부착물이 정한다.

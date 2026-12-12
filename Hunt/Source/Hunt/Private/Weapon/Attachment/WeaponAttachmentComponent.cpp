@@ -133,6 +133,16 @@ void UWeaponAttachmentComponent::GatherWeaponTags(EHuntAttachmentSlot ExcludedSl
 	}
 }
 
+FGameplayTagContainer UWeaponAttachmentComponent::GetWeaponTags() const
+{
+	FGameplayTagContainer Tags = GetOwner<AHuntWeapon>()->Definition->GrantedTags;
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
+	{
+		Tags.AppendTags(GetAttachmentTags(Pair.Value));
+	}
+	return Tags;
+}
+
 bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const
 {
 	// 같은 슬롯에서 교체될 부착물은 뺀다.

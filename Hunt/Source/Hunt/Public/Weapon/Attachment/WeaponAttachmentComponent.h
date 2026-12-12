@@ -34,6 +34,9 @@ public:
 	// 그 슬롯에 달린 부착물 (없으면 nullptr)
 	const UAttachmentDefinition* GetEquippedAttachment(EHuntAttachmentSlot Slot) const { return EquippedAttachments.FindRef(Slot); }
 
+	// 지금 총의 태그: 바디 + 장착된 부착물 전체(종류 태그 Attachment.<슬롯> 포함)
+	FGameplayTagContainer GetWeaponTags() const;
+
 	// 장착된 부착물 전체(핸드가드 자식 포함)의 스탯 배율을 곱한 값
 	FHuntAttachmentStats ComputeFinalStats() const;
 

@@ -5,10 +5,12 @@
 // 부착물 시스템에서 두 곳 이상이 같이 쓰는 enum·구조체. 한 클래스만 쓰는 타입은 그 클래스 헤더에 둔다
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 #include "AttachmentTypes.generated.h"
 
 class UAnimSequence;
+class UAnimSequenceBase;
 class UAttachmentDefinition;
 
 // 부착 슬롯. 게임 전체에 하나의 목록이고, 총마다 쓸 수 있는 슬롯만 켠다. 소켓 이름은 Socket_<슬롯 이름>,
@@ -81,4 +83,56 @@ struct FHuntGripPoses
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TObjectPtr<UAnimSequence> Relaxed;
+};
+
+// 총 동작(발사·재장전) 한 번에 같이 재생할 애니메이션. 빈 칸은 재생하지 않는다
+USTRUCT(BlueprintType)
+struct FHuntWeaponActionAnims
+{
+	GENERATED_BODY()
+
+	// 1인칭 팔(슬롯 DefaultSlot). 동작 시간은 이 애니메이션 길이이고, 나머지는 이 길이에 맞춰 재생 속도를 바꾼다
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> FirstPerson;
+
+	// 전신 상체(슬롯 UpperBody)
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> ThirdPerson;
+
+	// 1인칭 팔에 붙은 총 메시(노리쇠·탄창 뼈)
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> Weapon;
+
+	// 전신에 붙은 총 메시. 전신 손 동작(ThirdPerson)에 맞춘 타이밍
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> BodyWeapon;
+};
+
+// 총 구성(태그)에 따라 고르는 동작 애님 묶음. 총몸 DA → 총 DA의 ActionAnimSets 순서로 보고,
+// 동작마다 RequiredTags가 총 태그에 모두 있고 그 동작 칸이 비어 있지 않은 첫 항목을 쓴다(AHuntWeapon::GetActionAnims).
+// 구체적인 항목(예: 수직 손잡이)을 위에, 조건 없는 기본 항목을 맨 아래에 둔다
+USTRUCT(BlueprintType)
+struct FHuntWeaponActionAnimSet
+{
+	GENERATED_BODY()
+
+	// 비어 있으면 항상 맞음
+	UPROPERTY(EditDefaultsOnly)
+	FGameplayTagContainer RequiredTags;
+
+	// 한 발 쏠 때(노리쇠 후퇴 등)
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims FireAnims;
+
+	// 마지막 발을 쏴 탄창이 빌 때(노리쇠가 뒤에 멈춘 채 끝남. 빈 탄창 재장전이 이어서 푼다)
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims FireEmptyAnims;
+
+	// 탄이 남은 채 재장전
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims ReloadAnims;
+
+	// 탄을 다 쓴 뒤 재장전(노리쇠 멈춤 풀기까지)
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims ReloadEmptyAnims;
 };

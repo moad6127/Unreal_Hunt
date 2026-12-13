@@ -194,7 +194,7 @@ void AHuntWeapon::StartFire()
 	bFirstShot = true;
 
 	const double Remaining = LastFireTime + Definition->FireInterval - GetWorld()->GetTimeSeconds();
-	if (Definition->FireMode == EHuntFireMode::Single)
+	if ((Definition->FireMode == EHuntFireMode::Single) != bFireModeSwitched)
 	{
 		if (Remaining <= 0.0)
 		{
@@ -223,6 +223,16 @@ void AHuntWeapon::StopFire()
 bool AHuntWeapon::IsAutoFiring() const
 {
 	return GetWorldTimerManager().IsTimerActive(AutoFireTimer);
+}
+
+void AHuntWeapon::ToggleFireMode()
+{
+	if (!Definition || !Definition->bCanSwitchFireMode)
+	{
+		return;
+	}
+	StopFire();
+	bFireModeSwitched = !bFireModeSwitched;
 }
 
 int32 AHuntWeapon::GetMagazineCapacity() const

@@ -939,6 +939,15 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(AimAction, ETriggerEvent::Completed, this, &AHuntCharacter::StopAim);
 	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &AHuntCharacter::Interact);
 	EnhancedInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &AHuntCharacter::StartReload);
+	EnhancedInput->BindAction(FireModeAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleFireMode);
+}
+
+void AHuntCharacter::ToggleFireMode()
+{
+	if (EquippedWeapon)
+	{
+		EquippedWeapon->ToggleFireMode();
+	}
 }
 
 void AHuntCharacter::Interact()

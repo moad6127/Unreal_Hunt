@@ -30,6 +30,9 @@ public:
 	// 연발로 방아쇠를 누르고 있는 중
 	bool IsAutoFiring() const;
 
+	// 단발↔연발 전환. 총 DA의 bCanSwitchFireMode가 꺼져 있으면 무시. 연발 사격 중이면 멈춘다
+	void ToggleFireMode();
+
 	// 탄창에 남은 탄 수(약실 탄은 빼고)
 	int32 GetAmmo() const { return Ammo; }
 
@@ -117,4 +120,6 @@ private:
 	double LastFireTime = -1.0e9;
 	FTimerHandle AutoFireTimer;
 	bool bFirstShot = true;
+	// true면 DA의 시작 발사 모드와 반대 모드로 쏜다
+	bool bFireModeSwitched = false;
 };

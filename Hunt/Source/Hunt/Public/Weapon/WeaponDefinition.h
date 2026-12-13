@@ -69,6 +69,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	EHuntFireMode FireMode = EHuntFireMode::Single;
 
+	// 켜면 발사 모드 전환 키로 단발·연발을 바꿀 수 있다(자동소총만). 볼트액션은 끈다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	bool bCanSwitchFireMode = false;
+
 	// 발사 간격(초)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon", meta = (ClampMin = "0.0"))
 	float FireInterval = 0.5f;

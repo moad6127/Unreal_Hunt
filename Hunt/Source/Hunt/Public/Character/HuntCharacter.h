@@ -170,6 +170,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ReloadAction;
 
+	// 단발↔연발 전환(전환 가능한 총만)
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> FireModeAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float WalkSpeed = 165.f;
 
@@ -212,6 +216,7 @@ private:
 	void StopSprint();
 	void StartFire();
 	void StopFire();
+	void ToggleFireMode();
 	void StartAim();
 	void StopAim();
 	// 탄창이 덜 찼으면 볼트 조작을 끊고 바로 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다.

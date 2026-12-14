@@ -98,12 +98,12 @@ private:
 	const USceneComponent* GetLeftHandSocketComponent(FName SocketName) const;
 	// FindSocketComponent 순서로 찾은, 이 소켓이 실제로 있는 메시 (어디에도 없으면 nullptr)
 	const USceneComponent* FindExistingSocket(EHuntAttachmentSlot Slot, FName SocketName) const;
-	// 총구에서 크로스헤어가 가리키는 점을 향해, 현재 탄퍼짐 안에서 발사체를 쏜다
+	// 총구에서 영점 방향(GetAimDirection)으로, 현재 탄퍼짐 안에서 발사체를 쏜다
 	void Shoot();
-	// 카메라 중앙 트레이스로 조준점을 구해 총구에서 그 점을 향하는 방향
+	// 총구에서 영점 겨눔점(GetZeroPoint)을 향하는 방향. 탄이 영점 거리에서 조준선을 지난다
 	FVector GetAimDirection(const APawn* OwnerPawn, const FVector& MuzzleLocation) const;
-	// 카메라 중앙 트레이스로 찾은 조준점
-	FVector GetAimPoint(const APawn* OwnerPawn, const FVector& ViewLocation, const FVector& ViewDirection) const;
+	// 시선 위 영점 거리 지점을 그 거리까지의 낙차만큼 올린 점. 영점 거리는 조준경 DA, 없으면 기계식 조준 기본값
+	FVector GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const;
 	// 탄이 생겨날 위치. 벽에 붙어 총구가 벽 너머에 있으면 카메라와 총구 사이의 벽 앞으로 당긴다
 	FVector GetSpawnLocation(const APawn* OwnerPawn) const;
 	// 플레이어는 실제 카메라 위치·방향, 컨트롤러가 없으면 폰의 눈 위치

@@ -33,6 +33,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "0.1", Units = "cm"))
 	float EyepieceRadius = 1.8f;
 
+	// 영점 거리(m). 탄이 이 거리에서 조준선(화면 중앙)을 지나도록 총구 각도를 고정한다. 더 가까우면 조준선 아래(조준경 높이만큼), 더 멀면 낙차만큼 아래에 맞는다
+	// shortcut: 고정값, 영점 조절(2단계)을 넣으면 최소·최대 영점으로 바뀐다
+	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "1.0", Units = "m"))
+	float ZeroDistance = 100.f;
+
 	// 레티클 모양(흑백, 흰색 = 선). 텍스처 전체가 접안렌즈 원에 맞춰 그려진다. 비우면 M_ScopeReticle 기본값(듀플렉스)
 	// shortcut: 크기 고정(SFP). 가변 배율을 넣을 때 FFP 조준경은 배율에 비례해 키운다
 	UPROPERTY(EditDefaultsOnly, Category = "Optic")

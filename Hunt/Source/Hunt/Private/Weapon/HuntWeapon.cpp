@@ -6,12 +6,14 @@
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Weapon/Attachment/MagazineAttachmentDefinition.h"
+#include "Weapon/Attachment/OpticAttachmentDefinition.h"
 #include "Weapon/HuntProjectile.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/WeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -289,11 +291,7 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 	GetOwnerViewPoint(OwnerPawn, ViewLocation, ViewRotation);
 
 	const FVector ViewDirection = ViewRotation.Vector();
-	const FVector AimPoint = GetAimPoint(OwnerPawn, ViewLocation, ViewDirection);
-
-	// 벽에 붙어 총구가 조준점보다 앞에 나가 있으면 뒤로 쏘지 않도록 시선 방향을 쓴다
-	const FVector Direction = (AimPoint - MuzzleLocation).GetSafeNormal();
-	const FVector AimDirection = (Direction | ViewDirection) > 0.f ? Direction : ViewDirection;
+	const FVector AimDirection = (GetZeroPoint(ViewLocation, ViewDirection, MuzzleLocation) - MuzzleLocation).GetSafeNormal();
 
 	// 벽에 막혀 총을 내린 만큼 크로스헤어 대신 총구가 향한 방향으로 쏜다
 	// shortcut: 총열이 총 메시의 +Y라고 가정(AR4), 축이 다른 총이 생기면 총구 소켓 방향으로 바꾼다
@@ -302,17 +300,20 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 	return FMath::Lerp(AimDirection, Mesh->GetRightVector(), WallBlockAlpha).GetSafeNormal();
 }
 
-FVector AHuntWeapon::GetAimPoint(const APawn* OwnerPawn, const FVector& ViewLocation, const FVector& ViewDirection) const
+FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const
 {
-	// 조준점을 찾는 카메라 트레이스 길이(cm). 아무것도 안 맞으면 이 거리의 점을 조준한다
-	constexpr float AimTraceDistance = 100000.f;
+	// 조준경이 없을 때(기계식 조준)의 영점 거리(m)
+	constexpr float IronSightZeroDistance = 100.f;
 
-	// 카메라 중앙 트레이스가 맞은 곳. 아무것도 안 맞으면 AimTraceDistance 앞의 점
-	const FVector TraceEnd = ViewLocation + ViewDirection * AimTraceDistance;
-	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntWeaponAim), false, OwnerPawn);
-	Params.AddIgnoredActor(this);
-	return GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, TraceEnd, ECC_Visibility, Params) ? Hit.ImpactPoint : TraceEnd;
+	const UOpticAttachmentDefinition* Optic = Cast<UOpticAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Optic));
+	const float ZeroDistanceCm = (Optic ? Optic->ZeroDistance : IronSightZeroDistance) * 100.f;
+	const FVector ZeroPoint = ViewLocation + ViewDirection * ZeroDistanceCm;
+
+	// 공기 저항이 없으므로 그 거리까지 떨어지는 양 ½·g·t²만큼 (월드 위쪽으로) 올려 겨누면 탄이 영점에서 조준선을 지난다
+	const UProjectileMovementComponent* Movement = Definition->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();
+	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ() * Movement->ProjectileGravityScale);
+	const float FlightTime = FVector::Dist(MuzzleLocation, ZeroPoint) / Movement->InitialSpeed;
+	return ZeroPoint + FVector::UpVector * (0.5f * Gravity * FlightTime * FlightTime);
 }
 
 FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const

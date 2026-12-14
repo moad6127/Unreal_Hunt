@@ -57,7 +57,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	bool bLeftHandIK = false;
 
-	// 왼손 IK의 Alpha: bLeftHandIK에서 총 동작 슬롯(재장전 등)이 섞인 만큼 뺀다. 재장전 중에는 손이 애니메이션대로 탄창을 잡는다
+	// 왼손 IK의 Alpha: bLeftHandIK에서 LeftHandFree 커브(재장전 클립에서 왼손이 총을 놓은 동안 1)만큼 뺀다. 그동안 손은 애니메이션대로 탄창을 잡는다
+	// 몽타주 가중치 대신 커브를 써서, 블렌드 아웃 중에도 손이 총을 쥔 동안은 IK가 1이라 대기 포즈와 소켓이 달라도 손이 튀지 않는다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float LeftHandIKAlpha = 0.f;
 

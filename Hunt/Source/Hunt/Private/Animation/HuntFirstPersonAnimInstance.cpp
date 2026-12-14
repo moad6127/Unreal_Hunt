@@ -77,7 +77,8 @@ void UHuntFirstPersonAnimInstance::UpdateLeftHandIK()
 	{
 		LeftHandIKRotation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformRotation(GripRotation).Rotator();
 	}
-	const float GripAlpha = 1.f - GetSlotMontageGlobalWeight(AHuntCharacter::FirstPersonActionSlot);
+	// 재장전 클립의 커브(Tools/AnimAutomation/left_hand_free_curve.py가 굽기 때 넣음). 몽타주가 섞인 만큼 커브 값도 섞여 들어온다
+	const float GripAlpha = 1.f - FMath::Clamp(GetCurveValue(TEXT("LeftHandFree")), 0.f, 1.f);
 	LeftHandIKAlpha = bLeftHandIK ? GripAlpha : 0.f;
 	LeftHandRotationAlpha *= GripAlpha;
 }

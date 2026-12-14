@@ -18,6 +18,8 @@ public:
 	AHuntProjectile();
 	virtual void Tick(float DeltaSeconds) override;
 
+	UProjectileMovementComponent* GetProjectileMovement() const { return ProjectileMovement; }
+
 protected:
 	virtual void BeginPlay() override;
 

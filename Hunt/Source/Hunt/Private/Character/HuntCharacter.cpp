@@ -940,6 +940,7 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &AHuntCharacter::Interact);
 	EnhancedInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &AHuntCharacter::StartReload);
 	EnhancedInput->BindAction(FireModeAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleFireMode);
+	EnhancedInput->BindAction(ZeroAdjustAction, ETriggerEvent::Started, this, &AHuntCharacter::AdjustZero);
 }
 
 void AHuntCharacter::ToggleFireMode()
@@ -948,6 +949,19 @@ void AHuntCharacter::ToggleFireMode()
 	{
 		EquippedWeapon->ToggleFireMode();
 	}
+}
+
+void AHuntCharacter::AdjustZero(const FInputActionValue& Value)
+{
+	if (EquippedWeapon)
+	{
+		EquippedWeapon->AdjustZero(FMath::RoundToInt(Value.Get<float>()));
+	}
+}
+
+float AHuntCharacter::GetZeroDistance() const
+{
+	return GetEquippedOptic() ? EquippedWeapon->GetZeroDistance() : 0.f;
 }
 
 void AHuntCharacter::Interact()

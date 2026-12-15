@@ -38,6 +38,10 @@ public:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	AHuntWeapon* GetEquippedWeapon() const { return EquippedWeapon; }
+
+	// 화면 표시용 현재 영점 거리(m). 조준경이 없으면 0(영점 조절 불가, 표시 숨김)
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	float GetZeroDistance() const;
 	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
 	const UWeaponDefinition* GetWeaponDefinition() const;
 	// 지금 쓰는 총 계열 애님 레이어. 장착된 총몸에 레이어가 있으면 그것, 없으면 총 DA의 것
@@ -174,6 +178,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> FireModeAction;
 
+	// 영점 올리기·내리기(1D 값: 위 화살표 +1, 아래 화살표 -1). 조준경이 있을 때만
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> ZeroAdjustAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float WalkSpeed = 165.f;
 
@@ -217,6 +225,7 @@ private:
 	void StartFire();
 	void StopFire();
 	void ToggleFireMode();
+	void AdjustZero(const FInputActionValue& Value);
 	void StartAim();
 	void StopAim();
 	// 탄창이 덜 찼으면 볼트 조작을 끊고 바로 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다.

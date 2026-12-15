@@ -9,6 +9,7 @@
 
 class UChassisAttachmentDefinition;
 class UGripAttachmentDefinition;
+class UOpticAttachmentDefinition;
 class USkeletalMeshComponent;
 class UWeaponAttachmentComponent;
 class UWeaponDefinition;
@@ -41,6 +42,12 @@ public:
 
 	// 약실이 비었고 탄창에 탄이 있으면 탄창에서 한 발을 약실로 옮긴다. 이미 장전돼 있으면 그대로
 	void ChamberRound();
+
+	// 현재 영점 거리(m). 조준경의 [ZeroDistance, MaxZeroDistance] 안으로 잘라 쓰므로 조준경이 바뀌어도 범위 안이다. 조준경이 없으면 기계식 조준 기본값
+	float GetZeroDistance() const;
+
+	// 영점을 Steps × 100m 바꾼다(조준경 범위 안에서). 조준경이 없으면 무시
+	void AdjustZero(int32 Steps);
 
 	// 장착된 탄창 DA(UMagazineAttachmentDefinition)의 탄 수. 탄창이 없거나 탄창 클래스가 아니면 0
 	int32 GetMagazineCapacity() const;
@@ -102,7 +109,9 @@ private:
 	void Shoot();
 	// 총구에서 영점 겨눔점(GetZeroPoint)을 향하는 방향. 탄이 영점 거리에서 조준선을 지난다
 	FVector GetAimDirection(const APawn* OwnerPawn, const FVector& MuzzleLocation) const;
-	// 시선 위 영점 거리 지점을 그 거리까지의 낙차만큼 올린 점. 영점 거리는 조준경 DA, 없으면 기계식 조준 기본값
+	// 장착된 조준경 DA (없으면 nullptr)
+	const UOpticAttachmentDefinition* GetOptic() const;
+	// 시선 위 영점 거리(GetZeroDistance) 지점을 그 거리까지의 낙차만큼 올린 점
 	FVector GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const;
 	// 탄이 생겨날 위치. 벽에 붙어 총구가 벽 너머에 있으면 카메라와 총구 사이의 벽 앞으로 당긴다
 	FVector GetSpawnLocation(const APawn* OwnerPawn) const;
@@ -116,6 +125,8 @@ private:
 	// shortcut: 복제하지 않는다(1인칭 총만 쏘고 센다), 멀티 점검 때 발사와 함께 서버 기준으로
 	int32 Ammo = 0;
 	bool bChambered = false;
+	// 플레이어가 맞춘 영점(m). 0이면 조준경의 시작 영점. 읽을 때는 GetZeroDistance로 조준경 범위에 맞춘다
+	float ZeroDistance = 0.f;
 
 	double LastFireTime = -1.0e9;
 	FTimerHandle AutoFireTimer;

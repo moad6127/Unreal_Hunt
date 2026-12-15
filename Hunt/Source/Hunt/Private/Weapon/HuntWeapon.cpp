@@ -300,14 +300,34 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 	return FMath::Lerp(AimDirection, Mesh->GetRightVector(), WallBlockAlpha).GetSafeNormal();
 }
 
-FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const
+const UOpticAttachmentDefinition* AHuntWeapon::GetOptic() const
+{
+	return Cast<UOpticAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Optic));
+}
+
+float AHuntWeapon::GetZeroDistance() const
 {
 	// 조준경이 없을 때(기계식 조준)의 영점 거리(m)
 	constexpr float IronSightZeroDistance = 100.f;
 
-	const UOpticAttachmentDefinition* Optic = Cast<UOpticAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Optic));
-	const float ZeroDistanceCm = (Optic ? Optic->ZeroDistance : IronSightZeroDistance) * 100.f;
-	const FVector ZeroPoint = ViewLocation + ViewDirection * ZeroDistanceCm;
+	const UOpticAttachmentDefinition* Optic = GetOptic();
+	return Optic ? FMath::Clamp(ZeroDistance, Optic->ZeroDistance, Optic->MaxZeroDistance) : IronSightZeroDistance;
+}
+
+void AHuntWeapon::AdjustZero(int32 Steps)
+{
+	// 화살표 한 번에 바뀌는 영점 거리(m)
+	constexpr float ZeroDistanceStep = 100.f;
+
+	if (const UOpticAttachmentDefinition* Optic = GetOptic())
+	{
+		ZeroDistance = FMath::Clamp(GetZeroDistance() + Steps * ZeroDistanceStep, Optic->ZeroDistance, Optic->MaxZeroDistance);
+	}
+}
+
+FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const
+{
+	const FVector ZeroPoint = ViewLocation + ViewDirection * GetZeroDistance() * 100.f;
 
 	// 공기 저항이 없으므로 그 거리까지 떨어지는 양 ½·g·t²만큼 (월드 위쪽으로) 올려 겨누면 탄이 영점에서 조준선을 지난다
 	const UProjectileMovementComponent* Movement = Definition->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();

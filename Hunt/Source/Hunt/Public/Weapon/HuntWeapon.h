@@ -49,6 +49,12 @@ public:
 	// 영점을 Steps × 100m 바꾼다(조준경 범위 안에서). 조준경이 없으면 무시
 	void AdjustZero(int32 Steps);
 
+	// 플레이어가 맞춘 배율(조준경 MagnificationSteps 중 하나). 조준경이 없으면 1
+	float GetMagnification() const;
+
+	// 배율을 조준경 MagnificationSteps에서 Steps칸 옮긴다(목록 끝에서 멈춤). 조준경이 없거나 고정 배율이면 그대로
+	void AdjustMagnification(int32 Steps);
+
 	// 장착된 탄창 DA(UMagazineAttachmentDefinition)의 탄 수. 탄창이 없거나 탄창 클래스가 아니면 0
 	int32 GetMagazineCapacity() const;
 
@@ -127,6 +133,9 @@ private:
 	bool bChambered = false;
 	// 플레이어가 맞춘 영점(m). 0이면 조준경의 시작 영점. 읽을 때는 GetZeroDistance로 조준경 범위에 맞춘다
 	float ZeroDistance = 0.f;
+	// 플레이어가 맞춘 배율 칸(조준경 MagnificationSteps의 순번). 0 = 최소 배율
+	// shortcut: 조준경을 바꿔도 순번이 남는다, 조준경 교체(M3)를 만들 때 영점과 함께 처음으로 되돌린다
+	int32 MagnificationStep = 0;
 
 	double LastFireTime = -1.0e9;
 	FTimerHandle AutoFireTimer;

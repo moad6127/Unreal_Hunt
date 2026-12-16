@@ -42,6 +42,10 @@ public:
 	// 화면 표시용 현재 영점 거리(m). 조준경이 없으면 0(영점 조절 불가, 표시 숨김)
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	float GetZeroDistance() const;
+
+	// 화면 표시용 현재 배율(휠로 맞춘 값). 조준경이 없으면 0(표시 숨김)
+	UFUNCTION(BlueprintPure, Category = "Weapon")
+	float GetMagnification() const;
 	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
 	const UWeaponDefinition* GetWeaponDefinition() const;
 	// 지금 쓰는 총 계열 애님 레이어. 장착된 총몸에 레이어가 있으면 그것, 없으면 총 DA의 것
@@ -182,6 +186,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ZeroAdjustAction;
 
+	// 조준경 배율 올리기·내리기(1D 값: 마우스 휠 위 +, 아래 -). 조준 중에만
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> MagnificationAdjustAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Movement")
 	float WalkSpeed = 165.f;
 
@@ -226,6 +234,7 @@ private:
 	void StopFire();
 	void ToggleFireMode();
 	void AdjustZero(const FInputActionValue& Value);
+	void AdjustMagnification(const FInputActionValue& Value);
 	void StartAim();
 	void StopAim();
 	// 탄창이 덜 찼으면 볼트 조작을 끊고 바로 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다.
@@ -274,6 +283,8 @@ private:
 	// 카메라가 벽에 들어가면 벽 앞에 세우고 캐릭터를 뒤로 걷게 한다
 	void UpdateCameraWall();
 	void UpdateAimAlpha(float DeltaSeconds);
+	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
+	void UpdateViewMagnification(float DeltaSeconds);
 	void UpdateCameraView(float AimBlend);
 	// 장착된 조준경 (없거나 배율 없는 부착물이면 nullptr)
 	const class UOpticAttachmentDefinition* GetEquippedOptic() const;
@@ -323,6 +334,9 @@ private:
 
 	// 조준 진행도(0~1, 선형). 총의 AimDownSightsTime 동안 변한다
 	float AimAlpha = 0.f;
+
+	// 지금 화면에 보이는 조준경 배율. 휠로 바꾼 배율(AHuntWeapon::GetMagnification)을 따라간다
+	float ViewMagnification = 1.f;
 
 	// 공중 탄퍼짐 비율(0 = 땅, 1 = 공중). AirSpreadInterpSpeed로 따라간다
 	float AirSpreadAlpha = 0.f;

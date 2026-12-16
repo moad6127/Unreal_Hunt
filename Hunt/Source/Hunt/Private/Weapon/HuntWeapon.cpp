@@ -325,6 +325,24 @@ void AHuntWeapon::AdjustZero(int32 Steps)
 	}
 }
 
+float AHuntWeapon::GetMagnification() const
+{
+	const UOpticAttachmentDefinition* Optic = GetOptic();
+	if (!Optic || Optic->MagnificationSteps.IsEmpty())
+	{
+		return 1.f;
+	}
+	return Optic->MagnificationSteps[FMath::Min(MagnificationStep, Optic->MagnificationSteps.Num() - 1)];
+}
+
+void AHuntWeapon::AdjustMagnification(int32 Steps)
+{
+	if (const UOpticAttachmentDefinition* Optic = GetOptic())
+	{
+		MagnificationStep = FMath::Clamp(MagnificationStep + Steps, 0, FMath::Max(0, Optic->MagnificationSteps.Num() - 1));
+	}
+}
+
 FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const
 {
 	const FVector ZeroPoint = ViewLocation + ViewDirection * GetZeroDistance() * 100.f;

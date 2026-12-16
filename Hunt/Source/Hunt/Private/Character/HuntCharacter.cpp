@@ -485,6 +485,7 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	ApplyRecoil(DeltaSeconds);
 
 	const float AimBlend = GetAimBlend();
+	UpdateViewMagnification(DeltaSeconds);
 	UpdateCameraView(AimBlend);
 	UpdateWeaponSway(DeltaSeconds);
 	UpdateWeaponKick(DeltaSeconds);
@@ -700,6 +701,23 @@ FRotator AHuntCharacter::ConsumeRecoilRecovery(float DeltaSeconds)
 	return RecoverStep;
 }
 
+void AHuntCharacter::UpdateViewMagnification(float DeltaSeconds)
+{
+	// 휠로 배율을 바꿨을 때 화면이 따라가는 속도. 높을수록 빨리 바뀐다
+	constexpr float MagnificationInterpSpeed = 15.f;
+
+	if (!EquippedWeapon)
+	{
+		return;
+	}
+	// 조준하지 않는 동안에는 바로 맞춰 둬서, 조준을 시작할 때 배율이 움직이지 않는다
+	// 로그로 보간해 올릴 때와 내릴 때 빠르기가 같게 느껴진다
+	const float Target = EquippedWeapon->GetMagnification();
+	ViewMagnification = AimAlpha > 0.f
+		? FMath::Exp(FMath::FInterpTo(FMath::Loge(ViewMagnification), FMath::Loge(Target), DeltaSeconds, MagnificationInterpSpeed))
+		: Target;
+}
+
 void AHuntCharacter::UpdateCameraView(float AimBlend)
 {
 	FirstPersonCamera->SetRelativeLocation(HeadCameraLocation);
@@ -855,8 +873,7 @@ float AHuntCharacter::GetAimFOV() const
 		return AimFOV;
 	}
 	// 렌즈 원(화면 반지름 ScopeLensScreenRadius) 가장자리가 실제 시야의 반각을 보이게: tan(세로 반각) × 렌즈 반지름 = 시야 절반 / 100m. FOV는 MaintainYFOV라 가로 값으로 돌려준다
-	const float FieldOfViewAt100m = Optic->FieldOfViewAt100mAt1x / Optic->Magnification;
-	const float TanHalfVertical = (FieldOfViewAt100m * 0.5f / 100.f) / ScopeLensScreenRadius;
+	const float TanHalfVertical = (Optic->GetFieldOfViewAt100m(ViewMagnification) * 0.5f / 100.f) / ScopeLensScreenRadius;
 	return FMath::RadiansToDegrees(2.f * FMath::Atan(TanHalfVertical * FirstPersonCamera->AspectRatio));
 }
 
@@ -941,6 +958,8 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &AHuntCharacter::StartReload);
 	EnhancedInput->BindAction(FireModeAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleFireMode);
 	EnhancedInput->BindAction(ZeroAdjustAction, ETriggerEvent::Started, this, &AHuntCharacter::AdjustZero);
+	// Started는 휠을 연속 프레임으로 굴리면 첫 칸만 잡으므로 Triggered
+	EnhancedInput->BindAction(MagnificationAdjustAction, ETriggerEvent::Triggered, this, &AHuntCharacter::AdjustMagnification);
 }
 
 void AHuntCharacter::ToggleFireMode()
@@ -962,6 +981,19 @@ void AHuntCharacter::AdjustZero(const FInputActionValue& Value)
 float AHuntCharacter::GetZeroDistance() const
 {
 	return GetEquippedOptic() ? EquippedWeapon->GetZeroDistance() : 0.f;
+}
+
+void AHuntCharacter::AdjustMagnification(const FInputActionValue& Value)
+{
+	if (EquippedWeapon && Stance == EHuntWeaponStance::Aiming)
+	{
+		EquippedWeapon->AdjustMagnification(FMath::RoundToInt(Value.Get<float>()));
+	}
+}
+
+float AHuntCharacter::GetMagnification() const
+{
+	return GetEquippedOptic() ? EquippedWeapon->GetMagnification() : 0.f;
 }
 
 void AHuntCharacter::Interact()

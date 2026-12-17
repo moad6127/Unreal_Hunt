@@ -54,7 +54,6 @@ void AHuntProjectile::OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 	DrawDebugSphere(GetWorld(), Hit.ImpactPoint, 1.f, 12, FColor::Red, false, 5.f);
 	// 마지막 Tick 이후 명중 지점까지 남은 궤적
 	DrawDebugLine(GetWorld(), LastTrailLocation, Hit.ImpactPoint, FColor::Yellow, false, 5.f);
-	UE_LOG(LogTemp, Log, TEXT("Projectile hit: %s"), *GetNameSafe(OtherActor));
 	if (UHuntRangeTargetComponent* RangeTarget = OtherActor ? OtherActor->FindComponentByClass<UHuntRangeTargetComponent>() : nullptr)
 	{
 		RangeTarget->AddHit(Hit.ImpactPoint);

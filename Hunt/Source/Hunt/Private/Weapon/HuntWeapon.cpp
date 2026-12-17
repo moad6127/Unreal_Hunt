@@ -2,6 +2,7 @@
 
 
 #include "Weapon/HuntWeapon.h"
+#include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
@@ -16,18 +17,6 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
-
-namespace
-{
-	// 지향사격 왼손 소켓 (총 메시마다 추가)
-	const FName LeftHandSocketName(TEXT("Socket_LeftHand"));
-	// 조준 자세 애니메이션의 자연 그립 위치. 총에 없으면 지향사격 소켓을 그대로 쓴다
-	const FName LeftHandADSSocketName(TEXT("Socket_LeftHand_ADS"));
-	// 대기 자세(Relaxed)에서 왼손이 갈 곳. 없으면 지향사격 소켓을 쓴다(손잡이처럼 대기 손이 따로 필요한 부착물만 둔다)
-	const FName LeftHandRelaxedSocketName(TEXT("Socket_LeftHand_Relaxed"));
-	// 1인칭 그립 포즈의 왼손목(hand_l) 위치. 지향사격·조준 그립 포즈가 총 기준 같은 곳을 잡으므로 하나만 둔다
-	const FName FirstPersonLeftHandSocketName(TEXT("Socket_LeftHand_FP"));
-}
 
 AHuntWeapon::AHuntWeapon()
 {
@@ -241,6 +230,60 @@ int32 AHuntWeapon::GetMagazineCapacity() const
 {
 	const UMagazineAttachmentDefinition* Magazine = Cast<UMagazineAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Magazine));
 	return Magazine ? Magazine->Capacity : 0;
+}
+
+void AHuntWeapon::AttachLooseMagazineToHand()
+{
+	// 총 메시는 붙은 전신 다음에 갱신되므로, 이때 전신 손과 총 자세가 모두 이번 프레임 값이다
+	Mesh->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &AHuntWeapon::UpdateLooseMagazine));
+}
+
+void AHuntWeapon::UpdateLooseMagazine()
+{
+	// 전신 왼손이 본 총 뼈 자리. CR_HuntActionAim이 총 동작 중 ik_hand_gun 기준으로 써 둔다
+	static const FName LeftHandGunBoneName(TEXT("ik_hand_l"));
+
+	UStaticMeshComponent* Magazine = Attachments->GetAttachmentMesh(EHuntAttachmentSlot::Magazine);
+	const USkeletalMeshComponent* Body = Cast<USkeletalMeshComponent>(Mesh->GetAttachParent());
+	if (!Magazine || Magazine->GetAttachParent() != Mesh || !Body)
+	{
+		return;
+	}
+	const FName MagazineSocket = Magazine->GetAttachSocketName();
+	const int32 BoneIndex = Mesh->GetBoneIndex(Mesh->GetSocketBoneName(MagazineSocket));
+	const FTransform Socket = Mesh->GetSocketTransform(MagazineSocket);
+	// 허리에서 탄창을 숨기는 동안은 뼈 크기가 0이라 자리를 되돌려 계산할 수 없고, 보이지도 않는다
+	if (BoneIndex == INDEX_NONE || Socket.GetScale3D().IsNearlyZero())
+	{
+		return;
+	}
+	const FTransform Rest(FVector(0.f, Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Magazine)->MountOffset, 0.f));
+	FTransform Relative = Rest;
+	const float LooseAlpha = GetLooseMagazineAlpha(*Body, BoneIndex);
+	if (LooseAlpha > 0.f)
+	{
+		const FTransform Gun = Body->GetSocketTransform(Mesh->GetAttachSocketName());
+		const FTransform HandGun = Body->GetSocketTransform(LeftHandGunBoneName);
+		const FTransform InHand = (Rest * Socket).GetRelativeTransform(Gun) * HandGun;
+		Relative.Blend(Rest, InHand.GetRelativeTransform(Socket), LooseAlpha);
+	}
+	Magazine->SetRelativeTransform(Relative);
+}
+
+float AHuntWeapon::GetLooseMagazineAlpha(const USkeletalMeshComponent& Body, int32 MagazineBoneIndex) const
+{
+	// 탄창 뼈가 끼운 자리에서 이만큼(cm) 움직이면 손을 완전히 따라간다. 이 거리까지는 손이 총 옆이라 두 자리가 거의 같다
+	constexpr float LooseDistance = 3.f;
+
+	// 총 동작이 없을 때는 컨트롤 릭이 꺼져 왼손 뼈 값이 옛것이다
+	const UHuntAnimInstance* BodyAnim = Cast<UHuntAnimInstance>(Body.GetAnimInstance());
+	if (!BodyAnim || BodyAnim->GetActionSlotWeight() <= 0.f)
+	{
+		return 0.f;
+	}
+	const FVector Seated = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose()[MagazineBoneIndex].GetLocation();
+	const FVector Current = Mesh->GetSocketTransform(Mesh->GetBoneName(MagazineBoneIndex), RTS_ParentBoneSpace).GetLocation();
+	return FMath::Min(FVector::Dist(Seated, Current) / LooseDistance, 1.f);
 }
 
 void AHuntWeapon::ChamberRound()

@@ -39,6 +39,9 @@ protected:
 	TObjectPtr<UMaterialInterface> HoleStampMaterial;
 
 private:
+	// 렌더 타깃 해상도. 종이 1m = 1024px(약 1mm/px)
+	static constexpr int32 HoleTextureSize = 1024;
+
 	UStaticMeshComponent* GetBoard() const;
 	// 메시 슬롯 0을 다이내믹 머티리얼로 바꾸고 HoleTexture를 넣는다
 	void ApplyHoleTexture(UStaticMeshComponent* Mesh) const;

@@ -11,21 +11,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveVector.h"
 
-namespace
-{
-	const FName FootBones[2] = {TEXT("foot_l"), TEXT("foot_r")};
-
-	// 조깅 샘플(ALS 달리기) 속도. 모든 방향이 같고, 옆·뒤의 최고 속도이기도 하다
-	constexpr float JogAnimSpeed = 350.f;
-	// 걷기 샘플(ALS 걷기) 속도. 모든 방향이 같다(ALS 원본 ABP의 걷기 기준 속도)
-	constexpr float WalkAnimSpeed = 150.f;
-	// 몸과 시선이 이 이상 벌어지면 몸이 바로 따라온다
-	// 에임 오프셋(AO_MM_Rifle_Idle_Hipfire) Yaw 범위가 ±90이라 그 이상이면 상체가 시선을 못 따라가 비틀려 보인다
-	constexpr float MaxRootYawOffset = 90.f;
-	// 몸과 시선 차이가 이 각도를 넘으면 회전 애니메이션을 시작한다
-	constexpr float TurnStartAngle = 50.f;
-}
-
 void UHuntAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
@@ -56,6 +41,7 @@ void UHuntAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateMovingBackward(DeltaSeconds);
 	UpdateSprintBlend(DeltaSeconds);
 	UpdateStanceAlphas();
+	ActionSlotWeight = CalcSlotMontageLocalWeight(AHuntCharacter::ThirdPersonActionSlot);
 	// 오른손이 먼저: 대기 손 기준으로 총이 붙는 위치를 바꾸므로, 왼손 목표는 그 뒤의 총 위치로 계산해야 한다
 	UpdateRightHandIK();
 	UpdateLeftHandIK();
@@ -68,6 +54,8 @@ void UHuntAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 FVector UHuntAnimInstance::GetFootLocal(int32 Side) const
 {
+	static const FName FootBones[2] = {TEXT("foot_l"), TEXT("foot_r")};
+
 	// 컴포넌트 공간 발 위치(+X = 캐릭터 왼쪽). 지난 프레임 최종 포즈 기준
 	const USkeletalMeshComponent* Mesh = GetOwningComponent();
 	return Mesh->GetComponentTransform().InverseTransformPosition(Mesh->GetBoneLocation(FootBones[Side]));
@@ -185,16 +173,25 @@ void UHuntAnimInstance::UpdatePlantTimes()
 	PlantTimeR = FMath::Lerp(PlantSecondsR[PlantRow][0], PlantSecondsR[PlantRow][PlantSide], SideAlpha) / 1.133f;
 }
 
+void UHuntAnimInstance::InterruptCrossedStop()
+{
+	// 슬롯 몽타주가 점프·웅크리기를 덮으므로 끊는다
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	if (!Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling() || Character->bIsCrouched)
+	{
+		Montage_Stop(0.2f, CrossedStopMontage);
+	}
+}
+
 void UHuntAnimInstance::UpdateFootLock(float DeltaSeconds)
 {
 	// 제자리 회전 중이나 하체 전환 중에는 애니메이션이 발을 옮기므로 고정하지 않는다
-	// 마지막 한 걸음 클립 중에는 애니메이션이 발과 몸을 옮긴다. 이동 입력이 들어오거나 점프·웅크리면 바로 끊는다(슬롯 몽타주가 점프·웅크리기를 덮는다)
+	// 마지막 한 걸음 클립 중에도 애니메이션이 발과 몸을 옮긴다. 이번 프레임에 끊은 클립도 아직 섞여 있으므로 재생 중이었던 것으로 본다
 	const bool bLegTransition = ShootingLegsAlpha > 0.f && ShootingLegsAlpha < 1.f;
 	const bool bCrossedStop = CrossedStopMontage && Montage_IsActive(CrossedStopMontage);
-	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	if (bCrossedStop && (!Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling() || Character->bIsCrouched))
+	if (bCrossedStop)
 	{
-		Montage_Stop(0.2f, CrossedStopMontage);
+		InterruptCrossedStop();
 	}
 	// 웅크린 발은 서 있는 발 높이(StandingFootZ)와 달라 고정하지 않는다
 	const bool bStanding = !bShouldMove && !bIsFalling && !bIsCrouched && TurnDirection == 0 && !bLegTransition && !bCrossedStop;
@@ -282,24 +279,33 @@ void UHuntAnimInstance::UpdateLandRecovery(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateShouldMove()
 {
-	// ALS ShouldMove 방식: 입력이 있거나 멈춤 속도(AHuntCharacter::StopBrakeSpeed, ALS 150)보다 빠르면 이동 중. 그 아래면 ABP Stop 상태로 간다
+	// 키를 떼고 이 속도(cm/s) 아래가 되면 ABP Stop 상태로 간다(ALS ShouldMove 값 150)
+	constexpr float StopBrakeSpeed = 150.f;
+
+	// ALS ShouldMove 방식: 입력이 있거나 멈춤 속도(StopBrakeSpeed)보다 빠르면 이동 중. 그 아래면 ABP Stop 상태로 간다
 	// 다른 플레이어 캐릭터(시뮬레이티드 프록시)는 입력(가속)을 모르므로 입력이 있는 것으로 보고 속도로만 판정한다
 	const bool bHasMovementInput = Character->GetLocalRole() == ROLE_SimulatedProxy
 		|| !Character->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
-	const bool bWantsMove = GroundSpeed > 3.f && (bHasMovementInput || GroundSpeed > Character->GetStopBrakeSpeed());
+	const bool bWantsMove = GroundSpeed > 3.f && (bHasMovementInput || GroundSpeed > StopBrakeSpeed);
+	bIsCrouched = Character->bIsCrouched;
+	UpdateCrossedStop(bHasMovementInput, bWantsMove);
+	// 클립 중에는 ABP를 Move에 둔다. 클립이 섞여 들어오는 동안 아래 포즈가 Plant·Idle로 바뀌면 발이 밀리고 흔들린다
+	bShouldMove = bWantsMove || bCrossedStopActive;
+	bIsFalling = Character->GetCharacterMovement()->IsFalling();
+}
+
+void UHuntAnimInstance::UpdateCrossedStop(bool bHasMovementInput, bool bWantsMove)
+{
+	// bShouldMove는 아직 지난 프레임 값이다(움직이다 멈추는 순간을 안다)
 	const bool bWasClipActive = bCrossedStopActive;
 	bCrossedStopActive = CrossedStopMontage && Montage_IsActive(CrossedStopMontage) && Montage_GetPosition(CrossedStopMontage) < CrossedStopEndTime;
 	// 멈춤 클립은 서 있는 걸음용이라 웅크린 동안은 쓰지 않는다
-	bIsCrouched = Character->bIsCrouched;
-	if (bShouldMove && !bIsCrouched && !bCrossedStopActive &&((!bHasMovementInput && TryPlayJogStop()) || (!bWantsMove && TryPlayCrossedStop())))
+	if (bShouldMove && !bIsCrouched && !bCrossedStopActive && ((!bHasMovementInput && TryPlayJogStop()) || (!bWantsMove && TryPlayCrossedStop())))
 	{
 		bCrossedStopActive = true;
 	}
 	// 클립이 끝나며 들어가는 Stop 상태에서는 발이 이미 제자리라 발 고정·Stop_Down을 하지 않는다
 	bSkipStopFeet = !bWantsMove && (bSkipStopFeet || (bWasClipActive && !bCrossedStopActive));
-	// 클립 중에는 ABP를 Move에 둔다. 클립이 섞여 들어오는 동안 아래 포즈가 Plant·Idle로 바뀌면 발이 밀리고 흔들린다
-	bShouldMove = bWantsMove || bCrossedStopActive;
-	bIsFalling = Character->GetCharacterMovement()->IsFalling();
 }
 
 void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
@@ -485,7 +491,7 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 	const float RelaxedArmsAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
 	if (bHasWeapon)
 	{
-		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
+		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
 	}
 
 	const UGripAttachmentDefinition* Grip = bHasWeapon ? Weapon->GetGrip() : nullptr;
@@ -517,7 +523,7 @@ void UHuntAnimInstance::UpdateRightHandIK()
 	RightHandIKAlpha = bRightHand ? (1.f - RightHandRelaxedAlpha) * (1.f - MontageWeight) : 0.f;
 	if (bRightHand)
 	{
-		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(TEXT("ik_hand_gun")).InverseTransformPosition(GripTransform.GetLocation());
+		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(GripTransform.GetLocation());
 		RightHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(GripTransform.GetRotation()).Rotator();
 	}
 }
@@ -540,22 +546,7 @@ void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)
 	AdvanceTurnTimers(DeltaSeconds);
 	RelaxedTurnTime = TurnTime * RelaxedTurnPlayRate;
 	ApplyTurnYawCurve();
-
-	// 회전 마무리: 끝나거나, 그사이 몸과 시선이 다시 벌어지면(새 회전 필요) Idle로 돌아간다
-	// shortcut: 커브가 끝내 안 들어오는 등 회전이 끝나지 않는 경우를 대비해 MaxTurnDuration이 지나면 강제로 끝낸다, 원인을 찾으면 지운다
-	constexpr float MaxTurnDuration = 3.f;
-	if (bTurnRecovering)
-	{
-		TurnRecoveryLeft -= DeltaSeconds;
-		if (TurnRecoveryLeft <= 0.f || FMath::Abs(RootYawOffset) > TurnStartAngle)
-		{
-			EndTurn();
-		}
-	}
-	else if (TurnDirection != 0 && TurnTime > MaxTurnDuration)
-	{
-		EndTurn();
-	}
+	UpdateTurnRecovery(DeltaSeconds);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -MaxRootYawOffset, MaxRootYawOffset);
 
@@ -568,6 +559,8 @@ void UHuntAnimInstance::UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn)
 {
 	// 움직이는 동안 몸이 목표 방향(시선 또는 아래 이동 방향 쪽)으로 돌아가는 속도
 	constexpr float RootYawBlendOutSpeed = 5.f;
+	// 움직이는 동안 몸이 도는 속도 제한(도/초, ALS SmoothCharacterRotation 방식). 구역 경계에서 목표가 수십 도 뛰어도 몸이 휙 돌지 않게
+	constexpr float MaxMoveYawRate = 500.f;
 
 	const float ActorYaw = Character->GetActorRotation().Yaw;
 	const float YawDelta = FRotator::NormalizeAxis(ActorYaw - PrevActorYaw);
@@ -581,8 +574,6 @@ void UHuntAnimInstance::UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn)
 	else
 	{
 		// 이동 중: 몸을 시선 방향으로 되돌린다. 대기 자세면 ALS처럼 이동 방향 쪽으로 YawOffset만큼 돌린 곳으로
-		// ALS SmoothCharacterRotation처럼 도는 속도를 초당 MaxMoveYawRate로 제한한다. 구역 경계에서 목표가 수십 도 뛰어도 몸이 휙 돌지 않게
-		constexpr float MaxMoveYawRate = 500.f;
 		const float Desired = FMath::FInterpTo(RootYawOffset, GetMoveYawOffset(), DeltaSeconds, RootYawBlendOutSpeed);
 		RootYawOffset += FMath::Clamp(Desired - RootYawOffset, -MaxMoveYawRate * DeltaSeconds, MaxMoveYawRate * DeltaSeconds);
 		TurnDirection = 0;
@@ -651,6 +642,26 @@ void UHuntAnimInstance::ApplyTurnYawCurve()
 		bTurnCurveActive = false;
 		bTurnRecovering = true;
 		TurnRecoveryLeft = TurnRecoveryTime;
+	}
+}
+
+void UHuntAnimInstance::UpdateTurnRecovery(float DeltaSeconds)
+{
+	// shortcut: 커브가 끝내 안 들어오는 등 회전이 끝나지 않는 경우를 대비해 이 시간(초)이 지나면 강제로 끝낸다, 원인을 찾으면 지운다
+	constexpr float MaxTurnDuration = 3.f;
+
+	// 회전 마무리: 끝나거나, 그사이 몸과 시선이 다시 벌어지면(새 회전 필요) Idle로 돌아간다
+	if (bTurnRecovering)
+	{
+		TurnRecoveryLeft -= DeltaSeconds;
+		if (TurnRecoveryLeft <= 0.f || FMath::Abs(RootYawOffset) > TurnStartAngle)
+		{
+			EndTurn();
+		}
+	}
+	else if (TurnDirection != 0 && TurnTime > MaxTurnDuration)
+	{
+		EndTurn();
 	}
 }
 

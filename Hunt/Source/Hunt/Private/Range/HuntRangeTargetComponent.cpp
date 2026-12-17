@@ -9,12 +9,6 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-namespace
-{
-	// 렌더 타깃 해상도. 종이 1m = 1024px(약 1mm/px)
-	constexpr int32 HoleTextureSize = 1024;
-}
-
 void UHuntRangeTargetComponent::BeginPlay()
 {
 	Super::BeginPlay();

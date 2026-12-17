@@ -64,9 +64,6 @@ public:
 	// 걸음 상태(false = 걷기, true = 조깅·질주). 이동 애니메이션을 섞지 않고 이 값으로 바꿔 끼운다
 	bool IsRunGait() const { return bRunGait; }
 
-	// 키를 뗀 뒤 3인칭 애님이 ABP Stop 상태로 가는 속도
-	float GetStopBrakeSpeed() const;
-
 	// 지금 쏘면 탄이 퍼지는 원뿔의 반각(도). 발사와 크로스헤어가 같이 쓴다
 	float GetCurrentSpread() const;
 
@@ -100,11 +97,15 @@ public:
 	// 전신 총을 ik_hand_gun에 붙인다. ABP가 ik_hand_gun에 weapon_r을 복사한다(평소엔 손 자리, 손이 총을 놓는 클립은 weapon_r에 총 위치를 구움)
 	void AttachBodyWeapon();
 
+	// 총을 붙이는 뼈(1인칭 팔·전신 공통). 손 IK 목표도 이 뼈 기준으로 계산한다
+	// 1인칭: LPSP 애니메이션은 총을 ik_hand_gun(SOCKET_Weapon)으로 움직이고 손은 그 총을 잡는다
+	static inline const FName WeaponBoneName = FName(TEXT("ik_hand_gun"));
+
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
-	static const FName FirstPersonActionSlot;
-	static const FName ThirdPersonActionSlot;
+	static inline const FName FirstPersonActionSlot = FName(TEXT("DefaultSlot"));
+	static inline const FName ThirdPersonActionSlot = FName(TEXT("UpperBody"));
 	// 1인칭 발사 동작(볼트 조작) 슬롯. ABP가 왼팔(clavicle_l 아래)은 평소 자세로 두므로 왼손 IK가 그립에 남는다
-	static const FName FirstPersonFireActionSlot;
+	static inline const FName FirstPersonFireActionSlot = FName(TEXT("FireAction"));
 
 	// 총 동작 애니메이션을 1인칭 팔·전신 상체·두 총 메시에 같이 재생한다. 1인칭 팔 애니메이션 길이(초)를 돌려준다(없으면 0)
 	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot = FirstPersonActionSlot);
@@ -131,10 +132,6 @@ protected:
 	// 내 화면에만 보이는 하체. 전신 메시 포즈를 그대로 따라간다(Leader Pose)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh")
 	TObjectPtr<USkeletalMeshComponent> FirstPersonLegs;
-
-	// 조준 시 시야각(가늠쇠 기준). 배율 있는 조준경을 달면 조준경의 실제 시야로 정한다(GetAimFOV)
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim", meta = (ClampMin = "5.0", ClampMax = "170.0"))
-	float AimFOV = 70.f;
 
 	// 조준경 렌즈 마스크 MPC. 벡터 ScopeLens = (접안렌즈 중심 X 오른쪽, Y 위, 반지름, 조준 정도). 위치·반지름은 화면 중앙 원점, 화면 세로 절반 = 1
 	// 조준경 머티리얼이 이 원 안을 잘라내고, 카메라 포스트프로세스가 레티클을 그린다
@@ -190,27 +187,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> MagnificationAdjustAction;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float WalkSpeed = 165.f;
-
-	// 조깅(달리기 토글). BS_Hunt_Loco_Fwd의 ALS 달리기 샘플 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float RunSpeed = 350.f;
-
-	// 질주. BS_Hunt_Loco_Fwd의 ALS 질주 샘플 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Movement")
-	float SprintSpeed = 600.f;
-
 	// BeginPlay에서 이 총을 스폰해 손에 든다. 비워두면 맨손
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UWeaponDefinition> DefaultWeapon;
 
-	// 테스트용: false면 벽 앞에서도 총을 내리지 않는다. PIE 중 인스턴스에서도 바꿀 수 있다
-	UPROPERTY(EditAnywhere, Category = "Weapon")
-	bool bLowerWeaponNearWall = true;
-
 	// 장착 중인 총(발사용). 1인칭 팔에 붙고 내 화면에만 보인다. 없으면 맨손
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Weapon")
+	UPROPERTY(Transient)
 	TObjectPtr<AHuntWeapon> EquippedWeapon;
 
 	// 전신 손에 든 같은 총. 다른 사람에게 보이고 내 화면에는 그림자만 남는다
@@ -218,10 +200,33 @@ protected:
 	TObjectPtr<AHuntWeapon> BodyWeapon;
 
 	// 1인칭 총에 겹친 복제 총. 조준경 렌즈 원 안에서만, 세상과 같은 FOV(배율)로 보여 렌즈로 본 총열이 된다. 내 화면에만 보인다
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Weapon")
+	UPROPERTY(Transient)
 	TObjectPtr<AHuntWeapon> LensWeapon;
 
 private:
+	// 걷기
+	static constexpr float WalkSpeed = 165.f;
+	// 조깅(달리기 토글). BS_Hunt_Loco_Fwd의 ALS 달리기 샘플 속도
+	static constexpr float RunSpeed = 350.f;
+	// 질주. BS_Hunt_Loco_Fwd의 ALS 질주 샘플 속도
+	static constexpr float SprintSpeed = 600.f;
+	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다
+	static constexpr float CrouchSpeed = 150.f;
+
+	// 조준 시 시야각(가늠쇠 기준). 배율 있는 조준경을 달면 조준경의 실제 시야로 정한다(GetAimFOV)
+	static constexpr float AimFOV = 70.f;
+	// 조준을 다 했을 때 접안렌즈 유리 원의 화면 반지름(화면 세로 절반 = 1, 곧 지름 / 화면 높이). 총과 조준경에 상관없이 같은 크기로 보이게 한다
+	static constexpr float ScopeLensScreenRadius = 0.7f;
+	// 조준 중 눈(카메라)~접안렌즈 거리(cm). 실제 조준경 아이 릴리프(S&B PM II 9cm). 모든 총·조준경이 이 거리로 조준한다
+	static constexpr float ScopeEyeRelief = 9.f;
+	// 조준 시 화면 중앙에 올 총의 가늠자 소켓. 조준하는 동안 팔 전체를 옮겨 이 소켓을 시선 축 위에 둔다
+	static inline const FName SightSocketName = FName(TEXT("Socket_Sight"));
+
+	// 조준을 풀거나 쏜 뒤 준비 자세(총구 앞)를 유지하는 시간(초). 지나면 총을 내린다
+	static constexpr float ReadyHoldTime = 2.f;
+	// 총 동작 애니메이션의 블렌드 인·아웃(초). 재장전이 끊은 볼트 조작이 장전 노티파이에 닿지 않는 조건이 이 값에 달려 있다(ChamberRound)
+	static constexpr float ActionBlendTime = 0.2f;
+
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void ToggleRun();
@@ -286,10 +291,10 @@ private:
 	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
 	void UpdateViewMagnification(float DeltaSeconds);
 	void UpdateCameraView(float AimBlend);
-	// 장착된 조준경 (없거나 배율 없는 부착물이면 nullptr)
-	const class UOpticAttachmentDefinition* GetEquippedOptic() const;
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
 	const UStaticMeshComponent* GetEquippedOpticMesh() const;
+	// 조준경 앞 렌즈 중심(월드): 접안렌즈 광축(Socket_Sight)을 따라 메시 앞 끝까지 간 점. 조준경 메시는 +Y가 앞이다
+	static FVector GetScopeObjectiveLocation(const UStaticMeshComponent& OpticMesh);
 	// 조준이 끝났을 때의 시야각. 조준경이 있으면 접안렌즈 원이 그 조준경의 실제 시야를 보이는 값, 없으면 AimFOV
 	float GetAimFOV() const;
 	// 조준이 끝났을 때 총을 그리는 시야각. 조준경이 있으면 접안렌즈 원이 화면 높이 70%가 되는 값, 없으면 AimFOV(세상과 같음)
@@ -309,6 +314,8 @@ private:
 	UHuntInteractableComponent* FindInteractable() const;
 	// 총 자세 전환(준비 유지 시간, 내린 정도)
 	void UpdateStance(float DeltaSeconds);
+	// 준비 자세로 바꾸고 유지 시간을 처음부터 센다
+	void EnterReadyStance();
 	// 내린 채 누른 발사를 총을 다 든 뒤에 쏜다
 	void FireAfterRaise();
 	// 공중 탄퍼짐 비율
@@ -319,6 +326,8 @@ private:
 	void UpdateScopeLensMask(float AimBlend);
 	// 렌즈 속 복제 총을 앞 렌즈에서 본 모습으로: 앞 렌즈가 눈에 오도록 시선 축을 따라 뒤로 당긴다. 팔·총 위치가 정해진 뒤에 호출
 	void UpdateLensWeaponView();
+	// 탄 수를 화면 디버그 글자로 보여 준다
+	void ShowAmmoDebugText() const;
 	FTransform GetSightAlignedArmsTransform(float AimBlend) const;
 	FVector ArmsWorldToCamera(const FTransform& ArmsToCamera, const FVector& WorldLocation) const;
 
@@ -369,7 +378,6 @@ private:
 	bool bReloading = false;
 	// 빈 탄창 재장전(탄창 0, 약실 빔)인지. 빈 탄창 재장전 애님은 노리쇠 멈춤 풀기까지 하므로 끝나면 바로 장전한다
 	bool bEmptyReload = false;
-	FTimerHandle ReloadTimer;
 
 	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
 	bool bAimHeld = false;

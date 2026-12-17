@@ -31,6 +31,9 @@ public:
 	// 하위 부착물이 붙는 자리·발사 위치·왼손 위치가 모두 이 순서를 쓴다
 	const USceneComponent* FindSocketComponent(EHuntAttachmentSlot Slot, FName SocketName) const;
 
+	// 그 슬롯에 달린 부착물의 메시 (없으면 nullptr)
+	UStaticMeshComponent* GetAttachmentMesh(EHuntAttachmentSlot Slot) const { return AttachmentMeshes.FindRef(Slot); }
+
 	// 그 슬롯에 달린 부착물 (없으면 nullptr)
 	const UAttachmentDefinition* GetEquippedAttachment(EHuntAttachmentSlot Slot) const { return EquippedAttachments.FindRef(Slot); }
 

@@ -61,6 +61,9 @@ public:
 	// 탄창을 가득 채운다(예비 탄약은 무한). 약실 탄은 그대로라 탄이 남은 채 재장전하면 탄창 + 1발이 된다
 	void Refill() { Ammo = GetMagazineCapacity(); }
 
+	// 전신 손에 붙은 총만 부른다: 재장전 중 총에서 빠진 탄창이 전신 왼손을 따라가게 한다
+	void AttachLooseMagazineToHand();
+
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
 
@@ -69,6 +72,9 @@ public:
 
 	// 손잡이 슬롯에 달린 손잡이 부착물 (없거나 손잡이가 아니면 nullptr)
 	const UGripAttachmentDefinition* GetGrip() const;
+
+	// 장착된 조준경 DA (없으면 nullptr)
+	const UOpticAttachmentDefinition* GetOptic() const;
 
 	// 지금 구성에 맞는 동작 애님(예: &FHuntWeaponActionAnimSet::ReloadAnims). 총몸 DA → 총 DA 목록에서
 	// RequiredTags가 총 태그에 모두 있고 그 동작 칸이 비어 있지 않은 첫 항목. 없으면 빈 묶음. 돌려준 참조는 DA 안이라 계속 유효하다
@@ -107,16 +113,28 @@ protected:
 	TObjectPtr<UWeaponAttachmentComponent> Attachments;
 
 private:
+	// 지향사격 왼손 소켓 (총 메시마다 추가)
+	static inline const FName LeftHandSocketName = FName(TEXT("Socket_LeftHand"));
+	// 조준 자세 애니메이션의 자연 그립 위치. 총에 없으면 지향사격 소켓을 그대로 쓴다
+	static inline const FName LeftHandADSSocketName = FName(TEXT("Socket_LeftHand_ADS"));
+	// 대기 자세(Relaxed)에서 왼손이 갈 곳. 없으면 지향사격 소켓을 쓴다(손잡이처럼 대기 손이 따로 필요한 부착물만 둔다)
+	static inline const FName LeftHandRelaxedSocketName = FName(TEXT("Socket_LeftHand_Relaxed"));
+	// 1인칭 그립 포즈의 왼손목(hand_l) 위치. 지향사격·조준 그립 포즈가 총 기준 같은 곳을 잡으므로 하나만 둔다
+	static inline const FName FirstPersonLeftHandSocketName = FName(TEXT("Socket_LeftHand_FP"));
+
 	// 이 왼손 소켓이 있는 메시: 손잡이 → 필수 부품(핸드가드) → 총 순서
 	const USceneComponent* GetLeftHandSocketComponent(FName SocketName) const;
 	// FindSocketComponent 순서로 찾은, 이 소켓이 실제로 있는 메시 (어디에도 없으면 nullptr)
 	const USceneComponent* FindExistingSocket(EHuntAttachmentSlot Slot, FName SocketName) const;
+	// 총 자세가 정해질 때마다: 탄창이 총에서 빠져 있는 만큼, 총 기준 자리에서 왼손이 본 총(ik_hand_l) 기준 자리로 옮긴다
+	// 위·아래를 보면 총은 시선을, 허리로 간 왼손은 몸을 따라가서 둘이 벌어진다(CR_HuntActionAim). 정면에서는 두 자리가 같다
+	void UpdateLooseMagazine();
+	// 탄창이 총에서 빠져 손을 따라갈 정도(0 = 총에 끼움, 1 = 손). MagazineBoneIndex = 총 메시의 탄창 뼈
+	float GetLooseMagazineAlpha(const USkeletalMeshComponent& Body, int32 MagazineBoneIndex) const;
 	// 총구에서 영점 방향(GetAimDirection)으로, 현재 탄퍼짐 안에서 발사체를 쏜다
 	void Shoot();
 	// 총구에서 영점 겨눔점(GetZeroPoint)을 향하는 방향. 탄이 영점 거리에서 조준선을 지난다
 	FVector GetAimDirection(const APawn* OwnerPawn, const FVector& MuzzleLocation) const;
-	// 장착된 조준경 DA (없으면 nullptr)
-	const UOpticAttachmentDefinition* GetOptic() const;
 	// 시선 위 영점 거리(GetZeroDistance) 지점을 그 거리까지의 낙차만큼 올린 점
 	FVector GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const;
 	// 탄이 생겨날 위치. 벽에 붙어 총구가 벽 너머에 있으면 카메라와 총구 사이의 벽 앞으로 당긴다

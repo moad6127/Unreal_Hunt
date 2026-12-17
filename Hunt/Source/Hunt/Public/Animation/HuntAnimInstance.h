@@ -71,6 +71,8 @@ public:
 	UFUNCTION()
 	void AnimNotify_HuntStopPlantR();
 
+	float GetActionSlotWeight() const { return ActionSlotWeight; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float GroundSpeed = 0.f;
@@ -195,6 +197,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float SprintAlpha = 0.f;
 
+	// 총 동작 슬롯(볼트 조작·재장전)이 이번 프레임에 섞인 정도(0~1). ABP가 동작 중 조준 따라가기(CR_HuntActionAim)에 쓴다
+	// 블루프린트의 GetSlotLocalWeight는 지난 프레임 값이라 섞이는 동안 총구가 흔들린다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float ActionSlotWeight = 0.f;
+
 	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedAlpha, WallBlockAlpha)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimOffsetAlpha = 1.f;
@@ -239,7 +246,6 @@ protected:
 
 	// 대기 오른손 가중치: 총에 대기 오른손 소켓(Socket_RightHand_Relaxed)이 있으면 대기 팔 가중치(대기·질주), 없으면 0
 	// 이만큼 오른손 IK와 총 레이어의 오른손가락 포즈를 빼고 대기 애니메이션 손을 쓰며, 총은 그 소켓 기준으로 손에 붙는다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float RightHandRelaxedAlpha = 0.f;
 
 	// 발 고정(ALS Foot Lock): 멈추는 순간 디딘 발을 월드에 고정해 Idle로 섞이는 동안 미끄러지지 않게 한다
@@ -285,6 +291,16 @@ protected:
 	TArray<FHuntStopClip> JogStopClips;
 
 private:
+	// 조깅 샘플(ALS 달리기) 속도. 모든 방향이 같고, 옆·뒤의 최고 속도이기도 하다
+	static constexpr float JogAnimSpeed = 350.f;
+	// 걷기 샘플(ALS 걷기) 속도. 모든 방향이 같다(ALS 원본 ABP의 걷기 기준 속도)
+	static constexpr float WalkAnimSpeed = 150.f;
+	// 몸과 시선이 이 이상 벌어지면 몸이 바로 따라온다
+	// 에임 오프셋(AO_MM_Rifle_Idle_Hipfire) Yaw 범위가 ±90이라 그 이상이면 상체가 시선을 못 따라가 비틀려 보인다
+	static constexpr float MaxRootYawOffset = 90.f;
+	// 몸과 시선 차이가 이 각도를 넘으면 회전 애니메이션을 시작한다
+	static constexpr float TurnStartAngle = 50.f;
+
 	UPROPERTY(Transient)
 	TObjectPtr<AHuntCharacter> Character;
 
@@ -292,8 +308,10 @@ private:
 	void UpdateVelocity();
 	// 착지한 프레임에 LandRecoveryTime을 0으로 되돌린다
 	void UpdateLandRecovery(float DeltaSeconds);
-	// 이동 중인지(멈춤 상태로 갈지)·공중인지. 멈출 때 발이 꼬였으면 마지막 한 걸음 클립을 재생한다
+	// 이동 중인지(멈춤 상태로 갈지)·웅크렸는지·공중인지
 	void UpdateShouldMove();
+	// 멈출 때 발이 꼬였으면 마지막 한 걸음 클립을 재생하고, 클립 재생 중인지(bCrossedStopActive)와 Stop 진입 때 발 처리를 건너뛸지(bSkipStopFeet) 정한다
+	void UpdateCrossedStop(bool bHasMovementInput, bool bWantsMove);
 	// 가속 방향으로 몸 기울이기
 	void UpdateLean(float DeltaSeconds);
 	void UpdateFoldedDirections(float DeltaSeconds);
@@ -322,6 +340,8 @@ private:
 	float GetMoveYawOffset() const;
 	void AdvanceTurnTimers(float DeltaSeconds);
 	void ApplyTurnYawCurve();
+	// 회전 마무리 시간이 지났거나 회전이 너무 오래 이어지면 끝낸다
+	void UpdateTurnRecovery(float DeltaSeconds);
 	void TryStartTurn(bool bCanTurn);
 	void EndTurn();
 
@@ -329,6 +349,8 @@ private:
 	void UpdateLegStance(float DeltaSeconds);
 	// ABP Stop의 Plant 포즈 평가 시간(이동 방향별 ALS Plant 시간)
 	void UpdatePlantTimes();
+	// 이동 입력이 들어오거나 점프·웅크리면 재생 중인 마지막 한 걸음 클립을 바로 끊는다
+	void InterruptCrossedStop();
 	void UpdateFootLock(float DeltaSeconds);
 	void UpdateFootLockSide(int32 Side, bool bStanding, float DeltaSeconds);
 

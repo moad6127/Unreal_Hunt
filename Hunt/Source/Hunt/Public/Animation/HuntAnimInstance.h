@@ -118,7 +118,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float LeanLR = 0.f;
 
-	// 기울기 애디티브 가중치는 ABP가 Weight_Gait 커브로 정한다(걷기 1 → 0.5, 달리기 2 이상 → 1, ALS 방식)
+	// 기울기 애디티브 가중치는 ABP가 GroundSpeed로 정한다(150 → 0.5, 350 이상 → 1, ALS Weight_Gait와 같은 비율)
 
 	// 걸음 상태(false = 걷기, true = 조깅·질주). ABP는 걷기용·조깅용 블렌드스페이스를 섞지 않고 이 값으로 바꿔 끼운다(관성 블렌딩)
 	// 걷기와 조깅을 한 블렌드스페이스 안에서 섞으면 중간 자세에서 다리가 모여 보이기 때문
@@ -151,7 +151,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "TurnInPlace")
 	float AimYaw = 0.f;
 
-	// 0 = 회전 안 함, 1 = 왼쪽, 2 = 오른쪽. ABP의 Blend Poses by int에 넣는다
+	// 0 = 회전 안 함, 1 = 왼쪽, 2 = 오른쪽. ABP TurnInPlace 상태 머신의 전환 규칙이 쓴다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "TurnInPlace")
 	int32 TurnDirection = 0;
 
@@ -332,6 +332,10 @@ private:
 	void UpdateRightHandIK();
 	// SprintAlpha의 감속 전 진행도(0~1, 일정 속도로 변함)
 	float SprintBlend = 0.f;
+	// 대기 자세 팔이 실제로 섞인 정도. ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다. UpdateStanceAlphas가 정한다
+	float RelaxedArmsAlpha = 0.f;
+	// 총 동작 슬롯(재장전 등) 몽타주가 섞인 정도. 손 IK를 이만큼 끈다
+	float ActionMontageWeight = 0.f;
 	void UpdateAimPitch();
 
 	void UpdateTurnInPlace(float DeltaSeconds);

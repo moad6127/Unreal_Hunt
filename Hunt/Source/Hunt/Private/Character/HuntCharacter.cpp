@@ -19,7 +19,6 @@
 #include "Interaction/HuntInteractableComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
-#include "Animation/AnimSequence.h"
 #include "TimerManager.h"
 #include "Engine/Engine.h"
 
@@ -451,6 +450,7 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	const float AimBlend = GetAimBlend();
 	UpdateViewMagnification(DeltaSeconds);
 	UpdateCameraView(AimBlend);
+	UpdateScopeReticleScale();
 	UpdateWeaponSway(DeltaSeconds);
 	UpdateWeaponKick(DeltaSeconds);
 	UpdateFirstPersonArms(AimBlend);
@@ -796,11 +796,26 @@ void AHuntCharacter::ApplyScopeReticle()
 {
 	// ScopeReticleMaterial의 레티클 텍스처 파라미터 이름
 	static const FName ScopeReticleTextureName(TEXT("ReticleTexture"));
+	static const FName ReticleRadiusMilName(TEXT("ReticleRadiusMil"));
 
 	const UOpticAttachmentDefinition* Optic = EquippedWeapon->GetOptic();
 	if (ScopeReticleInstance && Optic && Optic->Reticle)
 	{
 		ScopeReticleInstance->SetTextureParameterValue(ScopeReticleTextureName, Optic->Reticle);
+		ScopeReticleInstance->SetScalarParameterValue(ReticleRadiusMilName, Optic->ReticleRadiusMil);
+	}
+}
+
+void AHuntCharacter::UpdateScopeReticleScale()
+{
+	// M_ScopeReticle이 FFP 레티클을 늘리는 데 쓰는 값: 화면 세로 절반에 보이는 세상 각도(mil, tan 기준 = 100m에서 10cm)
+	static const FName MilPerHalfHeightName(TEXT("MilPerHalfHeight"));
+
+	if (ScopeReticleInstance)
+	{
+		// 세상 FOV(가로, MaintainYFOV)에서 세로 반각으로. GetAimFOV와 같은 변환이라 배율 보간·조준 전환을 그대로 따라간다
+		const float TanHalfVertical = FMath::Tan(FMath::DegreesToRadians(FirstPersonCamera->FieldOfView * 0.5f)) / FirstPersonCamera->AspectRatio;
+		ScopeReticleInstance->SetScalarParameterValue(MilPerHalfHeightName, TanHalfVertical * 1000.f);
 	}
 }
 
@@ -882,7 +897,6 @@ FVector AHuntCharacter::ArmsWorldToCamera(const FTransform& ArmsToCamera, const 
 	// 월드 위치를 현재 팔 기준으로 바꾼 뒤, 이번 프레임에 둘 팔 위치(ArmsToCamera)로 카메라 기준 위치를 구한다
 	return ArmsToCamera.TransformPosition(FirstPersonArms->GetComponentTransform().InverseTransformPosition(WorldLocation));
 }
-
 
 void AHuntCharacter::AddRecoil(const FRotator& Kick)
 {

@@ -114,7 +114,6 @@ public:
 	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)
 	void PlayFireActionAnims(const FHuntWeaponActionAnims& Anims);
 
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void NotifyControllerChanged() override;
@@ -291,6 +290,8 @@ private:
 	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
 	void UpdateViewMagnification(float DeltaSeconds);
 	void UpdateCameraView(float AimBlend);
+	// 레티클 머티리얼에 지금 세상 FOV의 mil 크기를 넘겨 FFP 레티클 눈금이 실제 mil과 맞게 한다. UpdateCameraView 뒤에 호출
+	void UpdateScopeReticleScale();
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
 	const UStaticMeshComponent* GetEquippedOpticMesh() const;
 	// 조준경 앞 렌즈 중심(월드): 접안렌즈 광축(Socket_Sight)을 따라 메시 앞 끝까지 간 점. 조준경 메시는 +Y가 앞이다
@@ -330,7 +331,6 @@ private:
 	void ShowAmmoDebugText() const;
 	FTransform GetSightAlignedArmsTransform(float AimBlend) const;
 	FVector ArmsWorldToCamera(const FTransform& ArmsToCamera, const FVector& WorldLocation) const;
-
 
 	// 달리기 토글 상태. 실제 최대 속도는 Tick에서 이동 방향 비율을 곱해 정한다
 	bool bRunning = false;

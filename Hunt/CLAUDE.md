@@ -74,7 +74,7 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 - **소켓 이름 규칙:** 부착 슬롯은 `Socket_<EHuntAttachmentSlot 이름>`(예: `Socket_Optic`, `Socket_Handguard`), ADS 정렬용 `Socket_Sight`, 왼손 IK 목표 `Socket_LeftHand`·`Socket_LeftHand_ADS`·`Socket_LeftHand_Relaxed`(3인칭)·`Socket_LeftHand_FP`(1인칭). 예외와 왼손 소켓 상세는 `Docs/AttachmentPlan.md`·`Docs/CharacterDesign.md`.
 - **동작 애님(발사·재장전):** 총 구성 태그로 총몸 DA → 총 DA의 `ActionAnimSets`에서 고른다(`AHuntWeapon::GetActionAnims`). 손잡이 DA는 애님 대신 모양 태그(`Grip.Shape.*`)만 준다.
 - **1인칭 캐릭터 (배그식, 메시 3개, 멀티 대비):** 전신(남에게만 보임, 내 화면엔 그림자), 카메라에 붙은 1인칭 팔(`SK_Arms`), 전신을 Leader Pose로 따르는 하체(`SK_Legs`). 내 총은 1인칭 팔에, 남의 총은 전신 손에 붙는다. 애님 인스턴스는 전신 `UHuntAnimInstance`, 1인칭 팔 `UHuntFirstPersonAnimInstance`. 상세는 `Docs/CharacterDesign.md`.
-- **총 계열 애님 레이어 (Lyra 방식):** 메인 ABP는 총과 무관한 것만, 총마다 다른 포즈는 레이어(`ALI_HuntWeapon3P`·`ALI_HuntWeaponFP`). 총 DA의 레이어 클래스를 장착 때 연결한다(`AHuntCharacter::LinkWeaponAnimLayers`). 상세는 `Docs/AnimLayerPlan.md`.
+- **총 계열 애님 레이어 (Lyra 방식):** 메인 ABP는 총과 무관한 것만, 총마다 다른 포즈는 레이어(`ALI_HuntWeapon3P`·`ALI_HuntWeaponFP`). 총 DA의 레이어 클래스를 장착 때 연결한다(`AHuntCharacter::LinkWeaponAnimLayers`). 상세는 `Docs/AnimationOverview.md`.
 - **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹, SceneCapture(PIP)는 쓰지 않는다. 실제 시야 기준(`AHuntCharacter::GetAimFOV`, 레티클 mil = 실제 mil). 상세는 `Docs/ScopeDesign.md`.
 - **영점 (배그식 각도 고정):** 탄은 총구에서 영점 지점(`AHuntWeapon::GetZeroPoint`)을 향한다. 다음 단계는 `Docs/AttachmentPlan.md` 4단계.
 - **벽 앞 총 내리기:** 구현됨(`AHuntCharacter::UpdateWallBlock` → `WallBlockAlpha`). 보강 계획은 `Docs/CharacterDesign.md`.

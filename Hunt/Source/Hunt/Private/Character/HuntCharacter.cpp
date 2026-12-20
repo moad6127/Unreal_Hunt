@@ -253,7 +253,7 @@ void AHuntCharacter::AttachBodyWeapon()
 
 void AHuntCharacter::SetupLensWeapon()
 {
-	// 1인칭 총에 붙여 킥·흔들림·조준 정렬을 같이 따라간다(앞 렌즈 시점 보정은 UpdateLensWeaponView). 1인칭이 아닌 보통 물체라 세상 FOV로 그려져,
+	// 1인칭 총에 붙여 같이 움직인다(앞 렌즈 시점·조준경 축 보정은 UpdateLensWeaponView). 1인칭이 아닌 보통 물체라 세상 FOV로 그려져,
 	// 렌즈로 본 것처럼 배율만큼 확대되고 고배율에서는 총열이 렌즈 원 밖으로 벗어난다
 	LensWeapon->AttachToComponent(EquippedWeapon->GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 
@@ -826,17 +826,38 @@ void AHuntCharacter::UpdateLensWeaponView()
 		return;
 	}
 
-	// 실제 조준경은 앞 렌즈로 들어온 상만 보인다. 앞 렌즈 깊이만큼 복제 총을 시선 축 뒤로 당기면
-	// 앞 렌즈 뒤의 레일·리시버·가늠쇠 받침은 카메라 뒤(근평면 밖)로 가고, 앞 렌즈보다 앞의 총열·총구만 렌즈 아래에 남는다
-	FVector Offset = FVector::ZeroVector;
+	const FTransform WeaponTransform = EquippedWeapon->GetMesh()->GetComponentTransform();
 	const UStaticMeshComponent* OpticMesh = GetEquippedOpticMesh();
-	if (OpticMesh && OpticMesh->GetStaticMesh())
+	if (!OpticMesh || !OpticMesh->GetStaticMesh())
 	{
-		const FVector Objective = GetScopeObjectiveLocation(*OpticMesh);
-		const FVector Forward = FirstPersonCamera->GetForwardVector();
-		Offset = -Forward * FVector::DotProduct(Objective - FirstPersonCamera->GetComponentLocation(), Forward);
+		LensWeapon->SetActorLocationAndRotation(WeaponTransform.GetLocation(), WeaponTransform.GetRotation());
+		return;
 	}
-	LensWeapon->SetActorLocation(EquippedWeapon->GetActorLocation() + Offset);
+
+	// 실제로는 가늠쇠·총열이 조준경과 한 몸이라 흔들림·킥과 상관없이 레티클에 대해 제자리다.
+	// 레티클 중심 = 접안렌즈의 화면 위치(UpdateScopeLensMask와 같은 1인칭 FOV 투영). 복제 총은 세상 FOV로 그려지므로 그 화면 위치를 세상 FOV의 방향으로 바꾼다
+	const FTransform& Camera = FirstPersonCamera->GetComponentTransform();
+	const FVector Eyepiece = Camera.InverseTransformPosition(OpticMesh->GetSocketLocation(SightSocketName));
+	FVector ReticleDirection = FVector::ForwardVector;
+	if (Eyepiece.X > KINDA_SMALL_NUMBER)
+	{
+		const float Aspect = FirstPersonCamera->AspectRatio;
+		const float ScreenPerCm = CmToScreenHalfHeight(Eyepiece.X, FirstPersonCamera->FirstPersonFieldOfView, Aspect);
+		const float WorldTanHalfVertical = FMath::Tan(FMath::DegreesToRadians(FirstPersonCamera->FieldOfView * 0.5f)) / Aspect;
+		ReticleDirection = FVector(1.f, Eyepiece.Y * ScreenPerCm * WorldTanHalfVertical, Eyepiece.Z * ScreenPerCm * WorldTanHalfVertical);
+	}
+
+	// 조준경 축(메시 +Y 앞, +Z 위)을 레티클 방향·카메라 위로 돌리는 회전. 흔들림·킥으로 기운 만큼을 되돌린다
+	const FQuat OpticRotation = OpticMesh->GetComponentQuat();
+	const FQuat ScopeAxes = FRotationMatrix::MakeFromXZ(OpticRotation.GetAxisY(), OpticRotation.GetAxisZ()).ToQuat();
+	const FQuat ReticleAxes = FRotationMatrix::MakeFromXZ(Camera.TransformVectorNoScale(ReticleDirection), Camera.GetUnitAxis(EAxis::Z)).ToQuat();
+	const FQuat Correction = ReticleAxes * ScopeAxes.Inverse();
+
+	// 실제 조준경은 앞 렌즈로 들어온 상만 보인다. 앞 렌즈를 눈(카메라) 위치에 두면
+	// 앞 렌즈 뒤의 레일·리시버·가늠쇠 받침은 카메라 뒤(근평면 밖)로 가고, 앞 렌즈보다 앞의 총열·가늠쇠·총구만 렌즈 아래에 남는다
+	const FVector Objective = GetScopeObjectiveLocation(*OpticMesh);
+	LensWeapon->SetActorLocationAndRotation(Camera.GetLocation() + Correction.RotateVector(WeaponTransform.GetLocation() - Objective),
+		Correction * WeaponTransform.GetRotation());
 }
 
 const UStaticMeshComponent* AHuntCharacter::GetEquippedOpticMesh() const

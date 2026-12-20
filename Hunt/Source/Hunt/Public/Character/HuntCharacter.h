@@ -325,7 +325,7 @@ private:
 	void UpdateFirstPersonArms(float AimBlend);
 	// 접안렌즈를 1인칭 FOV로 화면에 투영해 ScopeLensParameters에 넣는다. 팔·총 위치가 정해진 뒤에 호출(조준경이 없으면 조준 정도 0)
 	void UpdateScopeLensMask(float AimBlend);
-	// 렌즈 속 복제 총을 앞 렌즈에서 본 모습으로: 앞 렌즈가 눈에 오도록 시선 축을 따라 뒤로 당긴다. 팔·총 위치가 정해진 뒤에 호출
+	// 렌즈 속 복제 총을 앞 렌즈에서 본 모습으로: 앞 렌즈를 눈 위치에, 조준경 축을 레티클 중심 방향에 맞춘다(흔들림·킥이 있어도 가늠쇠가 레티클에 대해 제자리). 팔·총 위치가 정해진 뒤에 호출
 	void UpdateLensWeaponView();
 	// 탄 수를 화면 디버그 글자로 보여 준다
 	void ShowAmmoDebugText() const;

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Weapon/Attachment/AttachmentTypes.h"
 #include "HuntCharacter.generated.h"
 
 class AHuntWeapon;
@@ -27,6 +28,16 @@ enum class EHuntWeaponStance : uint8
 	Aiming,
 };
 
+// 팔·총이 움직이는 동작. 동시에 둘이 될 수 없다(재장전은 볼트 조작을 끊고 시작)
+// FirePending = 쏜 뒤 볼트 조작을 기다림(조준 유지, 발사 막음), FireAction = 볼트 조작 중(조준 막음), Reloading = 재장전 중(쏘기·조준·질주 막음)
+enum class EHuntWeaponAction : uint8
+{
+	None,
+	FirePending,
+	FireAction,
+	Reloading,
+};
+
 UCLASS()
 class HUNT_API AHuntCharacter : public ACharacter
 {
@@ -38,6 +49,32 @@ public:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	AHuntWeapon* GetEquippedWeapon() const { return EquippedWeapon; }
+
+	// 지금 총의 개조 상태(실제로 달린 것)
+	const FHuntWeaponLoadout& GetLoadout() const { return Loadout; }
+
+	// 로드아웃대로 총을 조립한다. 시작·개조 모두 이 함수: 총 종류가 다르면 총 3개(1인칭·전신·렌즈 속)를 새로 스폰하고,
+	// 같으면 부착물만 처음부터 다시 단 뒤 손 자리·렌즈 속 총·레티클·애님 레이어를 다시 맞추고 탄을 채운다.
+	// 재장전·볼트 조작 중이면 바꾸지 않고 false
+	bool ApplyLoadout(const FHuntWeaponLoadout& NewLoadout);
+
+	// 지금 로드아웃의 그 슬롯을 이 부착물로 바꾼다. 거부되면(호환 안 됨) 원래대로 두고 false. 다른 부착물이 빠질 수 있다(예: 레일 없는 핸드가드 → 손잡이)
+	bool TryEquipAttachment(UAttachmentDefinition* Attachment);
+
+	// 그 슬롯을 비운다. 필수 슬롯이면 거부하고 false
+	bool TryRemoveAttachment(EHuntAttachmentSlot Slot);
+
+	// 개발용 콘솔 명령(PIE ~ 콘솔). 경로 예: /Game/Data/Attachments/Optic/DA_Scope_25x56
+	UFUNCTION(Exec)
+	void HuntEquip(const FString& AttachmentPath);
+
+	// 슬롯 이름 예: Optic, Underbarrel
+	UFUNCTION(Exec)
+	void HuntUnequip(const FString& SlotName);
+
+	// 총 종류를 출고 상태로 바꾼다. 경로 예: /Game/Data/Weapons/DA_M4
+	UFUNCTION(Exec)
+	void HuntEquipWeapon(const FString& WeaponPath);
 
 	// 화면 표시용 현재 영점 거리(m). 조준경이 없으면 0(영점 조절 불가, 표시 숨김)
 	UFUNCTION(BlueprintPure, Category = "Weapon")
@@ -202,6 +239,17 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<AHuntWeapon> LensWeapon;
 
+	// 개조 상태의 원본. 총 3개는 이대로 조립한다(ApplyLoadout). 시작할 때 DefaultWeapon의 출고 상태
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Weapon")
+	FHuntWeaponLoadout Loadout;
+
+	// 지금 연결된 총 계열 애님 레이어(바꿀 때 끊기 위해)
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> LinkedThirdPersonLayers;
+
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> LinkedFirstPersonLayers;
+
 private:
 	// 걷기
 	static constexpr float WalkSpeed = 165.f;
@@ -209,7 +257,7 @@ private:
 	static constexpr float RunSpeed = 350.f;
 	// 질주. BS_Hunt_Loco_Fwd의 ALS 질주 샘플 속도
 	static constexpr float SprintSpeed = 600.f;
-	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다
+	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다(조준 중에는 조준 걷기 속도)
 	static constexpr float CrouchSpeed = 150.f;
 
 	// 조준 시 시야각(가늠쇠 기준). 배율 있는 조준경을 달면 조준경의 실제 시야로 정한다(GetAimFOV)
@@ -261,16 +309,15 @@ private:
 	void CreateFirstPersonLegs();
 	void SetupMovement();
 
-	// 기본 총: 1인칭 팔용(EquippedWeapon)과 전신용(BodyWeapon) 두 개를 스폰해 붙인다
-	void EquipDefaultWeapon();
-	AHuntWeapon* SpawnWeapon();
+	// 있던 총 3개를 지우고 이 종류로 1인칭 팔용(EquippedWeapon)·전신용(BodyWeapon)·렌즈 속(LensWeapon)을 스폰한다(부착물 없이)
+	void SpawnWeapons(UWeaponDefinition* Definition);
+	AHuntWeapon* SpawnWeapon(UWeaponDefinition* Definition);
 	void AttachFirstPersonWeapon();
 	// LensWeapon을 1인칭 총에 겹쳐 붙이고 렌즈 안 전용으로 설정한다. 부착물을 단 뒤에 호출
 	void SetupLensWeapon();
-	// 레티클 포스트프로세스에 장착된 조준경의 레티클을 넣는다. 부착물을 단 뒤에 호출
-	// shortcut: 시작할 때 한 번뿐, 개조 UI(M3)로 조준경을 바꾸게 되면 바꾼 뒤에도 부른다
+	// 레티클 포스트프로세스에 장착된 조준경의 레티클을 넣는다(없으면 머티리얼 기본값). 부착물을 단 뒤에 호출
 	void ApplyScopeReticle();
-	// 총 계열 애님 레이어(총몸 → 총 DA)를 전신·1인칭 팔 애님에 연결한다
+	// 총 계열 애님 레이어(총몸 → 총 DA)를 전신·1인칭 팔 애님에 연결한다. 이전에 연결한 레이어가 다르면 먼저 끊는다
 	void LinkWeaponAnimLayers();
 
 	// 이동 속도·걸음 상태
@@ -373,23 +420,20 @@ private:
 	bool bFireHeld = false;
 	bool bFireAfterRaise = false;
 
-	// 재장전 중에는 쏘기·조준·질주를 막고 준비 자세를 유지한다
+	// 지금 하는 동작. 동작 중에는 준비 자세를 유지한다
 	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
-	bool bReloading = false;
+	EHuntWeaponAction WeaponAction = EHuntWeaponAction::None;
 	// 빈 탄창 재장전(탄창 0, 약실 빔)인지. 빈 탄창 재장전 애님은 노리쇠 멈춤 풀기까지 하므로 끝나면 바로 장전한다
 	bool bEmptyReload = false;
 
 	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
 	bool bAimHeld = false;
 
-	// 팔이 움직이는 발사 동작(볼트 조작) 중에는 조준을 막고 준비 자세를 유지한다
-	bool bFireActionPlaying = false;
 	// 볼트 조작 중 약실이 열려 있음(OpenBolt ~ ChamberRound). 이 동안 누른 재장전은 무시한다
 	bool bBoltOpen = false;
 	FTimerHandle FireActionTimer;
 
-	// 쏜 뒤 볼트 조작을 기다리는 중(조준 유지, 발사 막음). 타이머가 끝나고 발사키를 떼면 조작을 시작한다
-	bool bFireActionPending = false;
+	// 쏜 뒤 기다리는 볼트 조작 애님. 타이머가 끝나고 발사키를 떼면 조작을 시작한다
 	const FHuntWeaponActionAnims* PendingFireAnims = nullptr;
 	FTimerHandle FireActionDelayTimer;
 

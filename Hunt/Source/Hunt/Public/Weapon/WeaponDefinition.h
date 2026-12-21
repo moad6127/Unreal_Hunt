@@ -38,6 +38,9 @@ public:
 	UAttachmentDefinition* GetRequiredPart(EHuntAttachmentSlot Slot) const;
 	bool IsRequiredSlot(EHuntAttachmentSlot Slot) const { return GetRequiredPart(Slot) != nullptr; }
 
+	// 출고 상태: 필수 부품(총몸 → 핸드가드 → 탄창) + DefaultAttachments
+	FHuntWeaponLoadout MakeDefaultLoadout();
+
 	// 총 바디가 주는 태그(예: Weapon.M4, Weapon.Feature.Rail.Top). 총의 태그 = 이것 + 장착된 부착물의 태그
 	UPROPERTY(EditDefaultsOnly, Category = "Attachments")
 	FGameplayTagContainer GrantedTags;

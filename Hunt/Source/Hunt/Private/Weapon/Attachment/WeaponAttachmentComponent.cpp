@@ -54,10 +54,6 @@ bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 	SwapHiddenBone(Attachment);
 	EquippedAttachments.Add(Attachment->Slot, Attachment);
 
-	if (WeaponDefinition->IsRequiredSlot(Attachment->Slot))
-	{
-		RecheckOptionalAttachments();
-	}
 	// 손잡이가 따로인 총몸은 손잡이가 비면 자기 기본 손잡이를 단다(교체는 PistolGrip 부착물로)
 	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(Attachment);
 	if (Chassis && Chassis->DefaultPistolGrip && !EquippedAttachments.Contains(EHuntAttachmentSlot::PistolGrip))
@@ -177,52 +173,58 @@ bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Att
 	return true;
 }
 
-void UWeaponAttachmentComponent::RecheckOptionalAttachments()
+void UWeaponAttachmentComponent::ClearAttachments()
 {
-	// 필수 부품이 바뀌면 하위 부착물을 다시 달아 새 부품의 소켓으로 옮기고, 태그가 맞지 않으면(예: 레일 없는 핸드가드의 손잡이) 뗀다.
-	// 하위 부착물은 총 바디·필수 부품의 태그만 요구하므로 여기서 한 번만 돌면 된다
-	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
-	TArray<TObjectPtr<UAttachmentDefinition>> Equipped;
-	EquippedAttachments.GenerateValueArray(Equipped);
-	for (UAttachmentDefinition* Child : Equipped)
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
 	{
-		if (!WeaponDefinition->IsRequiredSlot(Child->Slot) && !EquipAttachment(Child))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("%s: 필수 부품이 바뀌어 떼어 냄"), *Child->GetName());
-			ShowHiddenBone(Child);
-			EquippedAttachments.Remove(Child->Slot);
-			if (TObjectPtr<UStaticMeshComponent> MeshComponent = AttachmentMeshes.FindAndRemoveChecked(Child->Slot))
-			{
-				MeshComponent->DestroyComponent();
-			}
-		}
+		ShowHiddenBone(Pair.Value);
+	}
+	EquippedAttachments.Empty();
+	// 메시를 비워 두면 다시 다는 동안 옛 부품 소켓을 부모로 찾지 않는다
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UStaticMeshComponent>>& Pair : AttachmentMeshes)
+	{
+		Pair.Value->SetStaticMesh(nullptr);
 	}
 }
 
-void UWeaponAttachmentComponent::EquipDefaultAttachments()
+void UWeaponAttachmentComponent::EquipLoadout(const FHuntWeaponLoadout& Loadout)
 {
-	const AHuntWeapon* Weapon = GetOwner<AHuntWeapon>();
-	const UWeaponDefinition* WeaponDefinition = Weapon ? Weapon->Definition.Get() : nullptr;
-	if (!WeaponDefinition)
-	{
-		return;
-	}
+	ClearAttachments();
 
 	// 하위 부착물이 필수 부품의 태그·소켓을 쓰므로 필수 부품을 먼저 단다
-	for (const EHuntAttachmentSlot Slot : { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine })
+	static const EHuntAttachmentSlot RequiredOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
+	for (const EHuntAttachmentSlot Slot : RequiredOrder)
 	{
-		if (UAttachmentDefinition* Part = WeaponDefinition->GetRequiredPart(Slot))
+		if (UAttachmentDefinition* Part = Loadout.Attachments.FindRef(Slot))
 		{
 			EquipAttachment(Part);
 		}
 	}
-	for (UAttachmentDefinition* Attachment : WeaponDefinition->DefaultAttachments)
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
 	{
-		if (Attachment)
+		if (Pair.Value && !MakeArrayView(RequiredOrder).Contains(Pair.Key))
 		{
-			EquipAttachment(Attachment);
+			EquipAttachment(Pair.Value);
 		}
 	}
+
+	// 이번에 달리지 않은 슬롯의 메시 컴포넌트는 지운다
+	for (auto It = AttachmentMeshes.CreateIterator(); It; ++It)
+	{
+		if (!EquippedAttachments.Contains(It.Key()))
+		{
+			It.Value()->DestroyComponent();
+			It.RemoveCurrent();
+		}
+	}
+}
+
+FHuntWeaponLoadout UWeaponAttachmentComponent::MakeLoadout() const
+{
+	FHuntWeaponLoadout Loadout;
+	Loadout.Weapon = GetOwner<AHuntWeapon>()->Definition;
+	Loadout.Attachments = EquippedAttachments;
+	return Loadout;
 }
 
 void UWeaponAttachmentComponent::ShowHiddenBone(const UAttachmentDefinition* Attachment) const

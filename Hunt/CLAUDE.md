@@ -58,7 +58,7 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 
 ## 핵심 시스템 설계: 본체 + 슬롯 + 부착물
 
-상세 구조(DA 필드, 장착 판단 규칙, 영점)는 `Docs/AttachmentPlan.md`의 "현재 구조 요약".
+상세 구조(DA 필드, 장착 판단 규칙, 영점)는 `Docs/AttachmentPlan.md`의 "현재 구조 요약". 캐릭터의 장착 원본은 `FHuntWeaponLoadout`(바꿀 때마다 `AHuntCharacter::ApplyLoadout`으로 처음부터 다시 닮), 상세는 `Docs/LoadoutPlan.md`.
 
 | 요소 | 역할 | 구현 방식 |
 |---|---|---|

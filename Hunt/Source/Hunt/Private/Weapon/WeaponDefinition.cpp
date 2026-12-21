@@ -40,6 +40,27 @@ EDataValidationResult UWeaponDefinition::IsDataValid(FDataValidationContext& Con
 }
 #endif
 
+FHuntWeaponLoadout UWeaponDefinition::MakeDefaultLoadout()
+{
+	FHuntWeaponLoadout Loadout;
+	Loadout.Weapon = this;
+	for (const EHuntAttachmentSlot Slot : { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine })
+	{
+		if (UAttachmentDefinition* Part = GetRequiredPart(Slot))
+		{
+			Loadout.Attachments.Add(Slot, Part);
+		}
+	}
+	for (UAttachmentDefinition* Attachment : DefaultAttachments)
+	{
+		if (Attachment)
+		{
+			Loadout.Attachments.Add(Attachment->Slot, Attachment);
+		}
+	}
+	return Loadout;
+}
+
 UAttachmentDefinition* UWeaponDefinition::GetRequiredPart(EHuntAttachmentSlot Slot) const
 {
 	switch (Slot)

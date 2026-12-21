@@ -12,6 +12,7 @@
 class UAnimSequence;
 class UAnimSequenceBase;
 class UAttachmentDefinition;
+class UWeaponDefinition;
 
 // 부착 슬롯. 게임 전체에 하나의 목록이고, 총마다 쓸 수 있는 슬롯만 켠다. 소켓 이름은 Socket_<슬롯 이름>,
 // 종류 태그는 GetAttachmentSlotTag(슬롯을 추가하면 태그도 추가)
@@ -45,6 +46,21 @@ HUNT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Attachment_PistolGrip);
 
 // 슬롯의 종류 태그
 HUNT_API FGameplayTag GetAttachmentSlotTag(EHuntAttachmentSlot Slot);
+
+// 총 한 자루의 개조 상태(원본). 캐릭터가 하나 갖고, 총 액터(1인칭·전신·렌즈 속)는 이대로 조립만 한다(Docs/LoadoutPlan.md)
+// 작업대(M3)가 고치고, 맵 이동(M4)·저장(M5) 때 이 값을 넘긴다
+USTRUCT(BlueprintType)
+struct FHuntWeaponLoadout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TObjectPtr<UWeaponDefinition> Weapon;
+
+	// 슬롯별 부착물(필수 부품 포함). 장착 순서는 필수 부품(총몸 → 핸드가드 → 탄창) 다음 나머지를 넣은 순서
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>> Attachments;
+};
 
 // 부착물 스탯 배율. 총(UWeaponDefinition) 값에 곱하고, 장착된 부착물끼리도 곱한다. 1 = 변화 없음
 USTRUCT(BlueprintType)

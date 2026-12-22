@@ -48,13 +48,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "1.0", Units = "m"))
 	float MaxZeroDistance = 300.f;
 
-	// 레티클 모양. ReticleRadiusMil > 0이면 FFP: Tools/WeaponAutomation/make_reticles.py가 만든 SDF 3채널 텍스처를 배율에 맞춰 늘려 눈금 = 실제 mil
-	// ReticleRadiusMil = 0이면 옛 흑백 텍스처(흰색 = 선)를 접안렌즈 원에 맞춰 그린다. 비우면 M_ScopeReticle 기본값(듀플렉스)
-	// shortcut: 옛 방식은 FFP 텍스처가 없는 조준경용으로만 남겨 둔다, 모든 조준경이 FFP 레티클을 가지면(Docs/ScopeReticlePlan.md 3단계) 지운다
+	// 레티클 모양(FFP): Tools/WeaponAutomation/make_reticles.py가 만든 SDF 3채널 텍스처를 배율에 맞춰 늘려 눈금 = 실제 mil. 비우면 레티클 없음
 	UPROPERTY(EditDefaultsOnly, Category = "Optic")
 	TObjectPtr<UTexture2D> Reticle;
 
-	// FFP 레티클 텍스처가 중심에서 그리는 반지름(mil). make_reticles.py의 RETICLES에 적은 값과 같게. 0 = 옛 방식(위 Reticle 설명)
+	// 레티클 텍스처가 중심에서 그리는 반지름(mil). make_reticles.py의 RETICLES에 적은 값과 같게. 0이면 레티클을 그리지 않는다
 	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "0.0"))
 	float ReticleRadiusMil = 0.f;
 };

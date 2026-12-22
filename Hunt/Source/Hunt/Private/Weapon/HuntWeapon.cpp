@@ -337,7 +337,7 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 	const FVector AimDirection = (GetZeroPoint(ViewLocation, ViewDirection, MuzzleLocation) - MuzzleLocation).GetSafeNormal();
 
 	// 벽에 막혀 총을 내린 만큼 크로스헤어 대신 총구가 향한 방향으로 쏜다
-	// shortcut: 총열이 총 메시의 +Y라고 가정(AR4), 축이 다른 총이 생기면 총구 소켓 방향으로 바꾼다
+	// 모든 총 메시는 총열이 +Y(AR4·M4·BoltRifle 공통 규칙). 축이 다른 총이 생기면 총구 소켓 방향으로 바꾼다
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(OwnerPawn);
 	const float WallBlockAlpha = Character ? Character->GetWallBlockAlpha() : 0.f;
 	return FMath::Lerp(AimDirection, Mesh->GetRightVector(), WallBlockAlpha).GetSafeNormal();
@@ -399,7 +399,7 @@ FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& Vi
 
 FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const
 {
-	// shortcut: AR4·M4 공통 총구 뼈 이름, 뼈 이름이 다른 총이 생기면 WeaponDefinition으로 옮긴다
+	// 모든 총 메시 공통 총구 뼈 이름(AR4·M4·BoltRifle). 뼈 이름이 다른 총이 생기면 WeaponDefinition으로 옮긴다
 	static const FName MuzzleBoneName(TEXT("b_gun_muzzleflash"));
 	// 총구 부착물 메시의 끝(탄이 나가는 곳). 총 메시의 같은 이름 소켓은 부착물이 붙는 자리라 다르다
 	static const FName MuzzleSocketName(TEXT("Socket_Muzzle"));

@@ -182,6 +182,11 @@ void AHuntWeapon::StartFire()
 	{
 		return;
 	}
+	if (!bChambered)
+	{
+		PlayDryFireSound();
+		return;
+	}
 	bFirstShot = true;
 
 	const double Remaining = LastFireTime + Definition->FireInterval - GetWorld()->GetTimeSeconds();
@@ -305,6 +310,7 @@ void AHuntWeapon::Shoot()
 	if (!bChambered)
 	{
 		StopFire();
+		PlayDryFireSound();
 		return;
 	}
 	bChambered = false;
@@ -429,6 +435,8 @@ void AHuntWeapon::GetOwnerViewPoint(const APawn* OwnerPawn, FVector& OutLocation
 	if (const AController* Controller = OwnerPawn->GetController())
 	{
 		Controller->GetPlayerViewPoint(OutLocation, OutRotation);
+		// 화면에는 카메라 펀치가 섞여 있다. 연발의 다음 탄이 펀치를 따라가지 않게 방향은 조준선(컨트롤 회전)을 쓴다
+		OutRotation = Controller->GetControlRotation();
 	}
 	else
 	{
@@ -447,9 +455,22 @@ void AHuntWeapon::SpawnProjectile(const FVector& Location, const FRotator& Rotat
 
 void AHuntWeapon::PlayFireSound(const FVector& Location)
 {
-	if (Definition->FireSound)
+	const FGameplayTagContainer WeaponTags = Attachments->GetWeaponTags();
+	const FHuntWeaponFireSound* Tagged = Definition->TaggedFireSounds.FindByPredicate([&WeaponTags](const FHuntWeaponFireSound& Entry)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Definition->FireSound, Location);
+		return Entry.Sound && WeaponTags.HasAll(Entry.RequiredTags);
+	});
+	if (USoundBase* Sound = Tagged ? Tagged->Sound : Definition->FireSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location);
+	}
+}
+
+void AHuntWeapon::PlayDryFireSound()
+{
+	if (Definition->DryFireSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Definition->DryFireSound, GetActorLocation());
 	}
 }
 
@@ -468,4 +489,5 @@ void AHuntWeapon::ApplyRecoilToOwner()
 	const float Yaw = FMath::FRandRange(-HorizontalRecoil, HorizontalRecoil);
 	Character->AddRecoil(FRotator(Definition->VerticalRecoil * Stats.VerticalRecoil, Yaw, 0.f) * Multiplier);
 	Character->AddWeaponKick();
+	Character->AddCameraPunch();
 }

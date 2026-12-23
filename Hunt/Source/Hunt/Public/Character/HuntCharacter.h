@@ -119,6 +119,9 @@ public:
 	// 장착한 총의 킥(화면에 보이는 총 반동)을 한 발 더한다. 연사하면 쌓이고 KickRecoverySpeed로 돌아온다
 	void AddWeaponKick();
 
+	// 카메라 펀치(쏠 때 화면만 짧게 튀는 연출)를 한 발 더한다. 조준점·탄착은 바뀌지 않고 PunchDuration 안에 제자리로 돌아온다
+	void AddCameraPunch();
+
 	// 재장전 완료 시점(1인칭 재장전 애님의 AN_ReloadComplete 노티파이: 일반 = 탄창 꽂힘, 빈 탄창 = 멈치 치기)에 탄창을 채운다
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void CompleteReload();
@@ -337,6 +340,12 @@ private:
 	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
 	void UpdateViewMagnification(float DeltaSeconds);
 	void UpdateCameraView(float AimBlend);
+	// 카메라 펀치를 되돌리고 화면에 적용한다. 이번 프레임 시야각을 쓰므로 UpdateCameraView 뒤, GetViewTransform을 쓰는 함수 앞에 호출
+	void UpdateCameraPunch(float DeltaSeconds);
+	// 실제로 그려지는 시점(월드): 카메라 컴포넌트 + 카메라 펀치. 화면 위치를 계산할 때 쓴다
+	FTransform GetViewTransform() const;
+	// 지금 시야가 평소 시야보다 좁은 비율(1 = 평소, 배율이 높을수록 작다)
+	float GetZoomScale() const;
 	// 레티클 머티리얼에 지금 세상 FOV의 mil 크기를 넘겨 FFP 레티클 눈금이 실제 mil과 맞게 한다. UpdateCameraView 뒤에 호출
 	void UpdateScopeReticleScale();
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
@@ -456,6 +465,11 @@ private:
 	FRotator KickTargetRotation = FRotator::ZeroRotator;
 	FVector KickLocation = FVector::ZeroVector;
 	FRotator KickRotation = FRotator::ZeroRotator;
+
+	// 카메라 펀치(위로, 도). 목표는 매 발 더해지고 0으로 줄어들며, 현재 각도가 스프링으로 목표를 따라간다
+	float PunchTargetPitch = 0.f;
+	float PunchPitch = 0.f;
+	float PunchPitchVelocity = 0.f;
 
 	// 현재 무기 흔들림(카메라 기준 회전)과 회전 속도 계산용 직전 컨트롤 회전
 	FRotator WeaponSway = FRotator::ZeroRotator;

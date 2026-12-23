@@ -22,6 +22,20 @@ enum class EHuntFireMode : uint8
 	Auto
 };
 
+// 총 구성에 따른 발사음 하나 (예: Weapon.Feature.Suppressed → 소음기 발사음)
+USTRUCT(BlueprintType)
+struct FHuntWeaponFireSound
+{
+	GENERATED_BODY()
+
+	// 총 태그(총 + 부착물)에 모두 있어야 이 소리를 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Sound")
+	FGameplayTagContainer RequiredTags;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Sound")
+	TObjectPtr<USoundBase> Sound;
+};
+
 /**
  * 총 본체 데이터. 총 한 종류당 에셋 하나 (DA_AR4 등)
  */
@@ -84,8 +98,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon", meta = (ClampMin = "0.01"))
 	float AimDownSightsTime = 0.25f;
 
+	// 기본 발사음
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USoundBase> FireSound;
+
+	// 부착물에 따라 바뀌는 발사음. 위에서부터 RequiredTags가 맞는 첫 항목을 쓰고, 없으면 FireSound
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TArray<FHuntWeaponFireSound> TaggedFireSounds;
+
+	// 약실이 비었을 때 방아쇠를 당기면 나는 "딸깍" 소리
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<USoundBase> DryFireSound;
 
 	// 한 발에 총(1인칭 팔)이 뒤로 밀리는 거리(cm). 화면에 보이는 반동이고 탄착과는 무관하다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Kick", meta = (ClampMin = "0.0"))
@@ -103,9 +126,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Kick", meta = (ClampMin = "0.0"))
 	float KickRecoverySpeed = 12.f;
 
-	// 완전 조준일 때 킥 비율 (지향사격 = 1)
+	// 완전 조준일 때 킥·카메라 펀치 비율 (지향사격 = 1)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Kick", meta = (ClampMin = "0.0"))
 	float AimKickScale = 0.5f;
+
+	// 카메라 펀치: 한 발에 화면이 위로만(좌우·기울기·시야각은 멀미가 나서 뺐다) 튀었다가 완전히 돌아오는 각도(도). 탄이 나가는 방향은 바뀌지 않는다
+	// 조준경 배율이 높으면 그만큼 줄어 화면에서 같은 크기로 보인다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Punch", meta = (ClampMin = "0.0"))
+	float PunchPitch = 0.4f;
+
+	// 펀치가 올라갔다가 거의(최고점의 10% 아래로) 돌아올 때까지의 시간(초). 최고점은 이 시간의 30% 지점이다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Punch", meta = (ClampMin = "0.03"))
+	float PunchDuration = 0.17f;
 
 	// 한 발에 조준선이 위로 튀는 각도(도)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Recoil", meta = (ClampMin = "0.0"))

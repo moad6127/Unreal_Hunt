@@ -145,7 +145,8 @@ private:
 	static void GetOwnerViewPoint(const APawn* OwnerPawn, FVector& OutLocation, FRotator& OutRotation);
 	void SpawnProjectile(const FVector& Location, const FRotator& Rotation);
 	void PlayFireSound(const FVector& Location);
-	// 소유 캐릭터의 조준선 반동과 총 킥 (첫 발·지향사격 배율 적용)
+	void PlayDryFireSound();
+	// 소유 캐릭터의 조준선 반동(첫 발·지향사격 배율 적용), 총 킥, 카메라 펀치
 	void ApplyRecoilToOwner();
 
 	// shortcut: 복제하지 않는다(1인칭 총만 쏘고 센다), 멀티 점검 때 발사와 함께 서버 기준으로

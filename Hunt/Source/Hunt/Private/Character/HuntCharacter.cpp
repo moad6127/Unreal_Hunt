@@ -22,6 +22,9 @@
 #include "TimerManager.h"
 #include "Engine/Engine.h"
 
+// 카메라 펀치 켜고 끄기·크기 비교용. 화면 흔들림 옵션을 만들면 그 값으로 쓴다
+static TAutoConsoleVariable<float> CVarHuntCameraPunch(TEXT("hunt.CameraPunch"), 1.f, TEXT("카메라 펀치 크기 배율(0 = 끔, 1 = 기본)"));
+
 namespace
 {
 	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV를 넣는다
@@ -546,6 +549,7 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	const float AimBlend = GetAimBlend();
 	UpdateViewMagnification(DeltaSeconds);
 	UpdateCameraView(AimBlend);
+	UpdateCameraPunch(DeltaSeconds);
 	UpdateScopeReticleScale();
 	UpdateWeaponSway(DeltaSeconds);
 	UpdateWeaponKick(DeltaSeconds);
@@ -798,6 +802,41 @@ void AHuntCharacter::UpdateCameraView(float AimBlend)
 	FirstPersonCamera->SetFirstPersonScale(FMath::Lerp(DefaultFirstPersonScale, 1.f, AimBlend));
 }
 
+void AHuntCharacter::UpdateCameraPunch(float DeltaSeconds)
+{
+	// 펀치 곡선은 (각속도 × 시간)이 2일 때 최고점, 이 값일 때 최고점의 10%로 줄어든다
+	constexpr float SettleAngle = 6.7f;
+	// 총이 없을 때(남은 펀치를 마저 되돌릴 때) 쓰는 시간(초)
+	constexpr float UnarmedDuration = 0.1f;
+
+	// 줄어드는 목표를 스프링이 따라가서 첫 프레임에 확 튀지 않고 부드럽게 출발해 올라간다. 감쇠 1(임계 감쇠): 떨지 않고 한 번에 돌아온다
+	const UWeaponDefinition* Definition = GetWeaponDefinition();
+	const float AngularSpeed = SettleAngle / (Definition ? Definition->PunchDuration : UnarmedDuration);
+	// 목표를 스프링 앞뒤로 반씩 줄여 프레임 속도가 달라도 최고점이 거의 같게 한다
+	const float HalfStepDecay = FMath::Exp(-AngularSpeed * DeltaSeconds * 0.5f);
+	PunchTargetPitch *= HalfStepDecay;
+	FMath::SpringDamper(PunchPitch, PunchPitchVelocity, PunchTargetPitch, 0.f, DeltaSeconds, AngularSpeed / UE_TWO_PI, 1.f);
+	PunchTargetPitch *= HalfStepDecay;
+
+	// 그려지는 시점에만 더한다(카메라 컴포넌트·컨트롤 회전은 그대로): 총과 가늠자는 계속 실제 조준점을 가리킨다
+	FirstPersonCamera->ClearAdditiveOffset();
+	FirstPersonCamera->AddAdditiveOffset(FTransform(FRotator(PunchPitch * GetZoomScale(), 0.f, 0.f)), 0.f);
+}
+
+FTransform AHuntCharacter::GetViewTransform() const
+{
+	FTransform Offset;
+	float FOVOffset;
+	FirstPersonCamera->GetAdditiveOffset(Offset, FOVOffset);
+	return Offset * FirstPersonCamera->GetComponentTransform();
+}
+
+float AHuntCharacter::GetZoomScale() const
+{
+	return FMath::Tan(FMath::DegreesToRadians(FirstPersonCamera->FieldOfView * 0.5f))
+		/ FMath::Tan(FMath::DegreesToRadians(DefaultFOV * 0.5f));
+}
+
 void AHuntCharacter::UpdateWeaponSway(float DeltaSeconds)
 {
 	// 무기 흔들림: 시선 회전 속도(도/초)에 곱해 총을 반대로 기울이는 비율
@@ -872,7 +911,7 @@ void AHuntCharacter::UpdateScopeLensMask(float AimBlend)
 	if (OpticMesh && OpticMesh->GetStaticMesh())
 	{
 		// 카메라 기준(X 앞, Y 오른쪽, Z 위). 1인칭 Scale은 카메라 쪽으로 누르기만 해서 화면 위치는 같다
-		const FTransform& CameraTransform = FirstPersonCamera->GetComponentTransform();
+		const FTransform CameraTransform = GetViewTransform();
 		const FVector Eyepiece = CameraTransform.InverseTransformPosition(OpticMesh->GetSocketLocation(SightSocketName));
 		const FVector ObjectiveInCamera = CameraTransform.InverseTransformPosition(GetScopeObjectiveLocation(*OpticMesh));
 		if (Eyepiece.X > KINDA_SMALL_NUMBER && ObjectiveInCamera.X > KINDA_SMALL_NUMBER)
@@ -941,7 +980,7 @@ void AHuntCharacter::UpdateLensWeaponView()
 
 	// 실제로는 가늠쇠·총열이 조준경과 한 몸이라 흔들림·킥과 상관없이 레티클에 대해 제자리다.
 	// 레티클 중심 = 접안렌즈의 화면 위치(UpdateScopeLensMask와 같은 1인칭 FOV 투영). 복제 총은 세상 FOV로 그려지므로 그 화면 위치를 세상 FOV의 방향으로 바꾼다
-	const FTransform& Camera = FirstPersonCamera->GetComponentTransform();
+	const FTransform Camera = GetViewTransform();
 	const FVector Eyepiece = Camera.InverseTransformPosition(OpticMesh->GetSocketLocation(SightSocketName));
 	FVector ReticleDirection = FVector::ForwardVector;
 	if (Eyepiece.X > KINDA_SMALL_NUMBER)
@@ -1044,6 +1083,27 @@ void AHuntCharacter::AddWeaponKick()
 	const float KickYaw = Definition->KickYaw * Stats.HorizontalRecoil;
 	KickTargetLocation.X -= Definition->KickBack * Stats.VerticalRecoil;
 	KickTargetRotation += FRotator(Definition->KickPitch * Stats.VerticalRecoil, FMath::FRandRange(-KickYaw, KickYaw), 0.f);
+}
+
+void AHuntCharacter::AddCameraPunch()
+{
+	// 매 발 크기를 이 범위에서 무작위로 바꾼다(연사가 기계적으로 느껴지지 않게)
+	constexpr float MinRandomScale = 0.8f;
+	constexpr float MaxRandomScale = 1.2f;
+
+	const UWeaponDefinition* Definition = GetWeaponDefinition();
+	if (!Definition)
+	{
+		return;
+	}
+
+	const FHuntAttachmentStats Stats = EquippedWeapon->GetAttachments()->ComputeFinalStats();
+	const float AimScale = FMath::Lerp(1.f, Definition->AimKickScale, GetAimBlend());
+	const float Scale = CVarHuntCameraPunch.GetValueOnGameThread() * AimScale * FMath::FRandRange(MinRandomScale, MaxRandomScale);
+
+	// 현재 각도의 최고점은 목표에 더한 값의 2/e²배다. DA 값이 곧 최고점이 되게 거꾸로 곱한다
+	constexpr float TargetPerPeak = UE_EULERS_NUMBER * UE_EULERS_NUMBER * 0.5f;
+	PunchTargetPitch += Definition->PunchPitch * Stats.VerticalRecoil * Scale * TargetPerPeak;
 }
 
 void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -1159,8 +1219,7 @@ void AHuntCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Input = Value.Get<FVector2D>();
 	// 줌으로 FOV가 줄어든 만큼 감도를 낮춘다(화면 중앙 기준 일치, CS2 방식). 현재 FOV를 써서 조준 전환 중에도 이어진다
-	const float ZoomScale = FMath::Tan(FMath::DegreesToRadians(FirstPersonCamera->FieldOfView * 0.5f))
-		/ FMath::Tan(FMath::DegreesToRadians(DefaultFOV * 0.5f));
+	const float ZoomScale = GetZoomScale();
 
 	AddControllerYawInput(Input.X * ZoomScale);
 	AddControllerPitchInput(Input.Y * ZoomScale);

@@ -68,7 +68,7 @@ struct FHuntAttachmentStats
 {
 	GENERATED_BODY()
 
-	// VerticalRecoil, KickBack, KickPitch에 곱한다
+	// VerticalRecoil, KickBack, KickPitch, 카메라 펀치(PunchPitch)에 곱한다
 	UPROPERTY(EditDefaultsOnly, Category = "Stats", meta = (ClampMin = "0.0"))
 	float VerticalRecoil = 1.f;
 

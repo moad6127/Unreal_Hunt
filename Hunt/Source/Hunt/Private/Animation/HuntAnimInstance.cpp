@@ -58,8 +58,7 @@ FVector UHuntAnimInstance::GetFootLocal(int32 Side) const
 	static const FName FootBones[2] = {TEXT("foot_l"), TEXT("foot_r")};
 
 	// 컴포넌트 공간 발 위치(+X = 캐릭터 왼쪽). 지난 프레임 최종 포즈 기준
-	const USkeletalMeshComponent* Mesh = GetOwningComponent();
-	return Mesh->GetComponentTransform().InverseTransformPosition(Mesh->GetBoneLocation(FootBones[Side]));
+	return GetOwningComponent()->GetBoneLocation(FootBones[Side], EBoneSpaces::ComponentSpace);
 }
 
 bool UHuntAnimInstance::TryPlayCrossedStop()
@@ -332,7 +331,7 @@ void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateFoldedDirections(float DeltaSeconds)
 {
-	// 블렌드스페이스에 넣는 방향(Direction)이 실제 이동 방향을 따라가는 속도(ALS VelocityBlendInterpSpeed = 12). 0이면 바로
+	// 블렌드스페이스에 넣는 방향(Direction)이 실제 이동 방향을 따라가는 속도(ALS VelocityBlendInterpSpeed = 12)
 	// 높이면 반응이 빨라지고, 낮추면 방향을 바꿀 때 다리가 부드럽지만 바꾼 직후 발이 잠깐 미끄러진다
 	constexpr float DirectionInterpSpeed = 12.f;
 
@@ -348,10 +347,9 @@ void UHuntAnimInstance::UpdateFoldedDirections(float DeltaSeconds)
 	// 각도가 아니라 반구마다 접은 값(-90~90)을 선형으로 보간한다: 좌우를 뒤집으면(180° 차이) 앞 블렌드스페이스는 정면(LF→F→RF),
 	// 뒤 블렌드스페이스는 정뒤(LB→B→RB)를 지나 이어진다. 각도로 보간하면 앞/뒤 어느 쪽으로 돌지 매번 달라져 골반 상태와 어긋났다
 	// 서 있다가 출발할 때는 바로 맞춘다(지난번 멈춘 방향에서 보간하지 않게)
-	const float Step = DirectionInterpSpeed > 0.f && bWasMovingForDirection ? FMath::Min(1.f, DeltaSeconds * DirectionInterpSpeed) : 1.f;
+	ForwardDirection = bWasMovingForDirection ? FMath::FInterpTo(ForwardDirection, TargetForward, DeltaSeconds, DirectionInterpSpeed) : TargetForward;
+	BackwardDirectionOffset = bWasMovingForDirection ? FMath::FInterpTo(BackwardDirectionOffset, TargetBackwardOffset, DeltaSeconds, DirectionInterpSpeed) : TargetBackwardOffset;
 	bWasMovingForDirection = bShouldMove;
-	ForwardDirection += (TargetForward - ForwardDirection) * Step;
-	BackwardDirectionOffset += (TargetBackwardOffset - BackwardDirectionOffset) * Step;
 	BackwardDirection = (BackwardDirectionOffset < 0.f ? -1.f : 1.f) * (180.f - FMath::Abs(BackwardDirectionOffset));
 }
 
@@ -573,7 +571,7 @@ void UHuntAnimInstance::UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn)
 	{
 		// 이동 중: 몸을 시선 방향으로 되돌린다. 대기 자세면 ALS처럼 이동 방향 쪽으로 YawOffset만큼 돌린 곳으로
 		const float Desired = FMath::FInterpTo(RootYawOffset, GetMoveYawOffset(), DeltaSeconds, RootYawBlendOutSpeed);
-		RootYawOffset += FMath::Clamp(Desired - RootYawOffset, -MaxMoveYawRate * DeltaSeconds, MaxMoveYawRate * DeltaSeconds);
+		RootYawOffset = FMath::FInterpConstantTo(RootYawOffset, Desired, DeltaSeconds, MaxMoveYawRate);
 		TurnDirection = 0;
 		bTurnRecovering = false;
 	}

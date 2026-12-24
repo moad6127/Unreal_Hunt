@@ -40,6 +40,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "0.1", Units = "cm"))
 	float EyepieceRadius = 1.8f;
 
+	// 앞 렌즈 지름(mm, 제품 이름의 x 뒤 숫자. 5-25x56이면 56). 배율로 나눈 값이 작을수록 조준 그림자가 또렷하고 예민하다
+	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "1.0", Units = "mm"))
+	float ObjectiveDiameter = 56.f;
+
 	// 최소 영점 거리(m)이자 시작 영점. 탄이 영점 거리에서 조준선(화면 중앙)을 지나도록 총구 각도를 고정한다. 더 가까우면 조준선 아래(조준경 높이만큼), 더 멀면 낙차만큼 아래에 맞는다
 	UPROPERTY(EditDefaultsOnly, Category = "Optic", meta = (ClampMin = "1.0", Units = "m"))
 	float ZeroDistance = 100.f;

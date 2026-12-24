@@ -17,6 +17,8 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "TimerManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 
 AHuntWeapon::AHuntWeapon()
 {
@@ -323,6 +325,15 @@ void AHuntWeapon::Shoot()
 	SpawnProjectile(SpawnLocation, Direction.Rotation());
 	PlayFireSound(SpawnLocation);
 
+	// 1인칭 총이 숨겨져 있으면(3인칭 테스트 BP) 전신 총이 화면에 보인다
+	const AHuntWeapon* VisibleWeapon = IsHidden() && Character ? Character->GetBodyWeapon() : this;
+	VisibleWeapon->PlayMuzzleFlash();
+	// 1인칭 총의 화염은 렌즈 원 안에서 잘리므로, 조준경으로 볼 때는 렌즈 속 총의 총구에서도 낸다
+	if (Character && !IsHidden() && GetOptic() && Character->GetAimBlend() > 0.f)
+	{
+		Character->GetLensWeapon()->PlayMuzzleFlash();
+	}
+
 	// 탄은 반동 전 조준점으로 나가고, 다음 발부터 올라간 조준선을 따른다
 	ApplyRecoilToOwner();
 	bFirstShot = false;
@@ -403,18 +414,25 @@ FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& Vi
 	return ZeroPoint + FVector::UpVector * (0.5f * Gravity * FlightTime * FlightTime);
 }
 
-FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const
+const USceneComponent* AHuntWeapon::FindMuzzle(FName& OutSocketName) const
 {
 	// 모든 총 메시 공통 총구 뼈 이름(AR4·M4·BoltRifle). 뼈 이름이 다른 총이 생기면 WeaponDefinition으로 옮긴다
 	static const FName MuzzleBoneName(TEXT("b_gun_muzzleflash"));
 	// 총구 부착물 메시의 끝(탄이 나가는 곳). 총 메시의 같은 이름 소켓은 부착물이 붙는 자리라 다르다
 	static const FName MuzzleSocketName(TEXT("Socket_Muzzle"));
 
-	// 1인칭 총은 줄여 그려 벽 앞에 보여도, 실제 총구(소켓)는 원래 크기 위치라 벽 너머에 있을 수 있다
 	// 총구 부착물(소음기 등)에 Socket_Muzzle(부착물 끝)이 있으면 거기서 나간다
 	// 없으면 필수 부품(핸드가드 총열 끝)의 Socket_Muzzle, 그것도 없으면 총 메시 총구 뼈
 	const USceneComponent* MuzzleComponent = Attachments->FindSocketComponent(EHuntAttachmentSlot::Muzzle, MuzzleSocketName);
-	const FVector MuzzleLocation = MuzzleComponent != Mesh ? MuzzleComponent->GetSocketLocation(MuzzleSocketName) : Mesh->GetSocketLocation(MuzzleBoneName);
+	OutSocketName = MuzzleComponent != Mesh ? MuzzleSocketName : MuzzleBoneName;
+	return MuzzleComponent;
+}
+
+FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const
+{
+	// 1인칭 총은 줄여 그려 벽 앞에 보여도, 실제 총구(소켓)는 원래 크기 위치라 벽 너머에 있을 수 있다
+	FName MuzzleName;
+	const FVector MuzzleLocation = FindMuzzle(MuzzleName)->GetSocketLocation(MuzzleName);
 	FVector ViewLocation;
 	FRotator ViewRotation;
 	GetOwnerViewPoint(OwnerPawn, ViewLocation, ViewRotation);
@@ -464,6 +482,44 @@ void AHuntWeapon::PlayFireSound(const FVector& Location)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location);
 	}
+}
+
+void AHuntWeapon::PlayMuzzleFlash() const
+{
+	const UAttachmentDefinition* Muzzle = Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Muzzle);
+	UNiagaraSystem* System = Muzzle && Muzzle->MuzzleFlash ? Muzzle->MuzzleFlash : Definition->MuzzleFlash;
+	if (!System)
+	{
+		return;
+	}
+
+	FName MuzzleName;
+	const USceneComponent* MuzzleComponent = FindMuzzle(MuzzleName);
+	// 소켓마다 축이 달라 방향은 총 메시에서 읽는다(총열 = +Y)
+	const FRotator Rotation = FRotationMatrix::MakeFromXZ(Mesh->GetRightVector(), Mesh->GetUpVector()).Rotator();
+	UNiagaraComponent* Flash = UNiagaraFunctionLibrary::SpawnSystemAttached(System, const_cast<USceneComponent*>(MuzzleComponent), MuzzleName,
+		MuzzleComponent->GetSocketLocation(MuzzleName), Rotation, EAttachLocation::KeepWorldPosition,
+		/*bAutoDestroy*/ true, /*bAutoActivate*/ false, ENCPoolMethod::AutoRelease);
+	if (!Flash)
+	{
+		return;
+	}
+
+	// 총과 같은 방식으로 그려야 1인칭에서 총구와 어긋나지 않는다. 풀에서 다시 쓰는 컴포넌트라 매번 맞춘 뒤 켠다
+	Flash->SetFirstPersonPrimitiveType(Mesh->FirstPersonPrimitiveType);
+	Flash->SetBoundsScale(Mesh->BoundsScale);
+	// 렌즈 속 총(MF_ScopeLensMask, Custom Primitive Data 0 = 1)의 화염은 렌즈 원 안에만 보인다
+	const TArray<float>& PrimitiveData = Mesh->GetCustomPrimitiveData().Data;
+	const float LensCopy = PrimitiveData.IsEmpty() ? 0.f : PrimitiveData[0];
+	Flash->SetCustomPrimitiveDataFloat(0, LensCopy);
+	// AimBlend: 조준 중 연기를 짧게 끝낸다. LensBlend: 렌즈 속 총만 화염을 키우고 라이트를 끈다. 정도는 이펙트에서 정한다
+	static const FName AimBlendName(TEXT("AimBlend"));
+	static const FName LensBlendName(TEXT("LensBlend"));
+	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetInstigator());
+	const float AimBlend = Character ? Character->GetAimBlend() : 0.f;
+	Flash->SetVariableFloat(AimBlendName, AimBlend);
+	Flash->SetVariableFloat(LensBlendName, LensCopy * AimBlend);
+	Flash->Activate(true);
 }
 
 void AHuntWeapon::PlayDryFireSound()

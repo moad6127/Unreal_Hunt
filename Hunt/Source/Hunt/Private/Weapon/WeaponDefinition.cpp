@@ -44,7 +44,7 @@ FHuntWeaponLoadout UWeaponDefinition::MakeDefaultLoadout()
 {
 	FHuntWeaponLoadout Loadout;
 	Loadout.Weapon = this;
-	for (const EHuntAttachmentSlot Slot : { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine })
+	for (const EHuntAttachmentSlot Slot : RequiredSlotOrder)
 	{
 		if (UAttachmentDefinition* Part = GetRequiredPart(Slot))
 		{

@@ -8,6 +8,7 @@
 #include "Weapon/Attachment/AttachmentTypes.h"
 #include "AttachmentDefinition.generated.h"
 
+class UNiagaraSystem;
 class UStaticMesh;
 
 /**
@@ -47,6 +48,10 @@ public:
 	// 소켓에서 총 앞(+)·뒤(-)로 옮겨 붙일 거리(cm). 레일에 다는 부착물의 길이 차이를 맞춘다(예: 긴 조준경 +, 레드도트 -)
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment", meta = (Units = "cm"))
 	float MountOffset = 0.f;
+
+	// 총구 부착물: 쏠 때 총구 끝에서 나는 화염·연기(이펙트의 +X = 총구 방향). 비우면 총 DA의 MuzzleFlash를 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Attachment", meta = (EditCondition = "Slot == EHuntAttachmentSlot::Muzzle", EditConditionHides))
+	TObjectPtr<UNiagaraSystem> MuzzleFlash;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Stats", meta = (ShowOnlyInnerProperties))
 	FHuntAttachmentStats Stats;

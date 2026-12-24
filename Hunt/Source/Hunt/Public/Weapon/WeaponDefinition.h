@@ -11,6 +11,7 @@
 class AHuntProjectile;
 class UChassisAttachmentDefinition;
 class UAnimInstance;
+class UNiagaraSystem;
 class USkeletalMesh;
 class USoundBase;
 class UTexture2D;
@@ -47,6 +48,9 @@ class HUNT_API UWeaponDefinition : public UPrimaryDataAsset
 public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMesh> Mesh;
+
+	// 필수 부품을 다는 순서. 하위 부착물이 필수 부품의 태그·소켓을 쓰므로 총몸부터, 선택 부착물보다 먼저 단다
+	static constexpr EHuntAttachmentSlot RequiredSlotOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
 
 	// 그 슬롯의 필수 부품(없으면 nullptr). 필수 부품이 있는 슬롯은 비울 수 없다
 	UAttachmentDefinition* GetRequiredPart(EHuntAttachmentSlot Slot) const;
@@ -109,6 +113,10 @@ public:
 	// 약실이 비었을 때 방아쇠를 당기면 나는 "딸깍" 소리
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USoundBase> DryFireSound;
+
+	// 기본 총구 화염·연기(이펙트의 +X = 총구 방향). 총구 부착물 DA에 MuzzleFlash가 있으면 그것을 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UNiagaraSystem> MuzzleFlash;
 
 	// 한 발에 총(1인칭 팔)이 뒤로 밀리는 거리(cm). 화면에 보이는 반동이고 탄착과는 무관하다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Kick", meta = (ClampMin = "0.0"))

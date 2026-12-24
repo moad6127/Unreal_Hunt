@@ -110,14 +110,14 @@ void UWeaponAttachmentComponent::SwapHiddenBone(const UAttachmentDefinition* Att
 	}
 }
 
-void UWeaponAttachmentComponent::GatherWeaponTags(EHuntAttachmentSlot ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const
+void UWeaponAttachmentComponent::GatherWeaponTags(TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const
 {
 	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
 	OutWeaponTags = WeaponDefinition->GrantedTags;
 	OutBaseTags = WeaponDefinition->GrantedTags;
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
 	{
-		if (Pair.Key != ExcludedSlot)
+		if (ExcludedSlot != Pair.Key)
 		{
 			const FGameplayTagContainer PartTags = GetAttachmentTags(Pair.Value);
 			OutWeaponTags.AppendTags(PartTags);
@@ -131,12 +131,10 @@ void UWeaponAttachmentComponent::GatherWeaponTags(EHuntAttachmentSlot ExcludedSl
 
 FGameplayTagContainer UWeaponAttachmentComponent::GetWeaponTags() const
 {
-	FGameplayTagContainer Tags = GetOwner<AHuntWeapon>()->Definition->GrantedTags;
-	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
-	{
-		Tags.AppendTags(GetAttachmentTags(Pair.Value));
-	}
-	return Tags;
+	FGameplayTagContainer WeaponTags;
+	FGameplayTagContainer BaseTags;
+	GatherWeaponTags(NullOpt, WeaponTags, BaseTags);
+	return WeaponTags;
 }
 
 bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const
@@ -191,9 +189,7 @@ void UWeaponAttachmentComponent::EquipLoadout(const FHuntWeaponLoadout& Loadout)
 {
 	ClearAttachments();
 
-	// 하위 부착물이 필수 부품의 태그·소켓을 쓰므로 필수 부품을 먼저 단다
-	static const EHuntAttachmentSlot RequiredOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
-	for (const EHuntAttachmentSlot Slot : RequiredOrder)
+	for (const EHuntAttachmentSlot Slot : UWeaponDefinition::RequiredSlotOrder)
 	{
 		if (UAttachmentDefinition* Part = Loadout.Attachments.FindRef(Slot))
 		{
@@ -202,7 +198,7 @@ void UWeaponAttachmentComponent::EquipLoadout(const FHuntWeaponLoadout& Loadout)
 	}
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
 	{
-		if (Pair.Value && !MakeArrayView(RequiredOrder).Contains(Pair.Key))
+		if (Pair.Value && !MakeArrayView(UWeaponDefinition::RequiredSlotOrder).Contains(Pair.Key))
 		{
 			EquipAttachment(Pair.Value);
 		}

@@ -14,7 +14,6 @@ class UStaticMeshComponent;
 class UWeaponDefinition;
 class UAnimInstance;
 struct FInputActionValue;
-struct FHuntWeaponActionAnims;
 class UHuntInteractableComponent;
 
 // 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
@@ -84,6 +83,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	float GetMagnification() const;
 	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
+	AHuntWeapon* GetLensWeapon() const { return LensWeapon; }
 	const UWeaponDefinition* GetWeaponDefinition() const;
 	// 지금 쓰는 총 계열 애님 레이어. 장착된 총몸에 레이어가 있으면 그것, 없으면 총 DA의 것
 	TSubclassOf<UAnimInstance> GetThirdPersonAnimLayers() const;
@@ -346,8 +346,6 @@ private:
 	FTransform GetViewTransform() const;
 	// 지금 시야가 평소 시야보다 좁은 비율(1 = 평소, 배율이 높을수록 작다)
 	float GetZoomScale() const;
-	// 레티클 머티리얼에 지금 세상 FOV의 mil 크기를 넘겨 FFP 레티클 눈금이 실제 mil과 맞게 한다. UpdateCameraView 뒤에 호출
-	void UpdateScopeReticleScale();
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
 	const UStaticMeshComponent* GetEquippedOpticMesh() const;
 	// 조준경 앞 렌즈 중심(월드): 접안렌즈 광축(Socket_Sight)을 따라 메시 앞 끝까지 간 점. 조준경 메시는 +Y가 앞이다
@@ -364,6 +362,8 @@ private:
 
 	// 1인칭 팔 (흔들림·킥·조준 정렬)
 	void UpdateWeaponSway(float DeltaSeconds);
+	// 시선을 돌리면 조준경 그림자가 늦게 따라오게 한다. 직전 컨트롤 회전을 쓰므로 UpdateWeaponSway보다 먼저 호출
+	void UpdateScopeShadow(float DeltaSeconds);
 	void UpdateWallBlock(float DeltaSeconds);
 	// 바라보는 상호작용 대상을 FocusedInteractable에 두고, 바뀌면 OnInteractFocusChanged
 	void UpdateInteractFocus();
@@ -381,6 +381,8 @@ private:
 	void UpdateFirstPersonArms(float AimBlend);
 	// 접안렌즈를 1인칭 FOV로 화면에 투영해 ScopeLensParameters에 넣는다. 팔·총 위치가 정해진 뒤에 호출(조준경이 없으면 조준 정도 0)
 	void UpdateScopeLensMask(float AimBlend);
+	// 조준경에 보이는 원의 크기·경계(Objective)와 시선을 돌려 밀리는 양(Shadow)을 정한다. Objective의 RG에는 앞 렌즈의 화면 위치를 넣어 부른다
+	void ComputeScopeShadow(const FLinearColor& Lens, float EyepieceDistance, FLinearColor& Objective, FLinearColor& Shadow) const;
 	// 렌즈 속 복제 총을 앞 렌즈에서 본 모습으로: 앞 렌즈를 눈 위치에, 조준경 축을 레티클 중심 방향에 맞춘다(흔들림·킥이 있어도 가늠쇠가 레티클에 대해 제자리). 팔·총 위치가 정해진 뒤에 호출
 	void UpdateLensWeaponView();
 	// 탄 수를 화면 디버그 글자로 보여 준다
@@ -454,7 +456,7 @@ private:
 
 	// 바라보는 상호작용 대상. 매 틱 UpdateInteractFocus가 정한다
 	UPROPERTY(Transient)
-	TObjectPtr<class UHuntInteractableComponent> FocusedInteractable;
+	TObjectPtr<UHuntInteractableComponent> FocusedInteractable;
 
 	// 카메라 포스트프로세스에 붙인 레티클 머티리얼 인스턴스
 	UPROPERTY(Transient)
@@ -474,6 +476,12 @@ private:
 	// 현재 무기 흔들림(카메라 기준 회전)과 회전 속도 계산용 직전 컨트롤 회전
 	FRotator WeaponSway = FRotator::ZeroRotator;
 	FRotator PrevControlRotation = FRotator::ZeroRotator;
+
+	// 이번 프레임에 조준선에 적용한 반동(되돌린 몫 포함). 조준경 그림자가 직접 돌린 시선에만 반응하게 뺀다
+	FRotator AppliedRecoil = FRotator::ZeroRotator;
+	// 조준경에 보이는 원이 밀린 정도(X 오른쪽, Y 위, 평소 렌즈 반지름 = 1). 배율별 민감도를 곱하기 전
+	FVector2D ScopeShadowShift = FVector2D::ZeroVector;
+	FVector2D ScopeShadowShiftVelocity = FVector2D::ZeroVector;
 
 	float DefaultFOV = 90.f;
 	// BP 카메라의 First Person Scale(벽 뚫림 방지용). 조준하면 1로 보간한다

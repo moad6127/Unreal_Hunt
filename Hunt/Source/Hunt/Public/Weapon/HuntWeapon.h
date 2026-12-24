@@ -13,7 +13,6 @@ class UOpticAttachmentDefinition;
 class USkeletalMeshComponent;
 class UWeaponAttachmentComponent;
 class UWeaponDefinition;
-enum class EHuntAttachmentSlot : uint8;
 
 UCLASS()
 class HUNT_API AHuntWeapon : public AActor
@@ -65,6 +64,9 @@ public:
 
 	// 전신 손에 붙은 총만 부른다: 재장전 중 총에서 빠진 탄창이 전신 왼손을 따라가게 한다
 	void AttachLooseMagazineToHand();
+
+	// 이 총의 총구 끝에 화염·연기를 한 번 낸다. 화면에 보이는 총에서 부른다
+	void PlayMuzzleFlash() const;
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
@@ -139,6 +141,8 @@ private:
 	FVector GetAimDirection(const APawn* OwnerPawn, const FVector& MuzzleLocation) const;
 	// 시선 위 영점 거리(GetZeroDistance) 지점을 그 거리까지의 낙차만큼 올린 점
 	FVector GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const;
+	// 총구 끝(부착물 끝 → 핸드가드 총열 끝 → 총 메시 총구 뼈). 이 메시의 OutSocketName 자리다
+	const USceneComponent* FindMuzzle(FName& OutSocketName) const;
 	// 탄이 생겨날 위치. 벽에 붙어 총구가 벽 너머에 있으면 카메라와 총구 사이의 벽 앞으로 당긴다
 	FVector GetSpawnLocation(const APawn* OwnerPawn) const;
 	// 플레이어는 실제 카메라 위치·방향, 컨트롤러가 없으면 폰의 눈 위치

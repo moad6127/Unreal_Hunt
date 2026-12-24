@@ -54,8 +54,8 @@ private:
 	// 총의 태그로 RequiredTags·BlockedTags를 검사한다. 거부하면 OutReason에 이유
 	bool CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const;
 
-	// 총의 태그를 모은다: OutWeaponTags = 바디 + 장착된 부착물 전체, OutBaseTags = 바디 + 필수 부품. ExcludedSlot(교체될 슬롯)은 뺀다
-	void GatherWeaponTags(EHuntAttachmentSlot ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const;
+	// 총의 태그를 모은다: OutWeaponTags = 바디 + 장착된 부착물 전체, OutBaseTags = 바디 + 필수 부품. ExcludedSlot(교체될 슬롯)이 있으면 뺀다
+	void GatherWeaponTags(TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const;
 
 	// 부착물 메시가 붙을 메시: 그 소켓이 있는 다른 필수 부품 메시 → 총 메시. 소켓이 없으면 nullptr
 	USceneComponent* FindParentMesh(const UAttachmentDefinition* Attachment, FName SocketName) const;

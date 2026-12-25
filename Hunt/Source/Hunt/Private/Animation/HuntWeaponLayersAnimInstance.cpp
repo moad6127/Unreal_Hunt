@@ -22,6 +22,7 @@ void UHuntWeaponLayersAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaS
 	{
 		return;
 	}
+	GroundSpeed = Main->GroundSpeed;
 	AimYaw = Main->AimYaw;
 	AimPitch = Main->AimPitch;
 	AimOffsetAlpha = Main->AimOffsetAlpha;

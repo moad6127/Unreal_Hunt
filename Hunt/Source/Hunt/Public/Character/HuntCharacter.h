@@ -19,22 +19,26 @@ class UHuntInteractableComponent;
 // 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntInteractFocusChangedSignature, UHuntInteractableComponent*, Interactable);
 
-// 총 자세. Relaxed = 총 내림(기본), Ready = 허리 사격 자세, Aiming = 조준
+// 총 자세. Relaxed = 총 내림(기본), Ready = 허리 사격 자세, Aiming = 조준, Holstered = 총을 등에 메고 맨손
 enum class EHuntWeaponStance : uint8
 {
 	Relaxed,
 	Ready,
 	Aiming,
+	Holstered,
 };
 
 // 팔·총이 움직이는 동작. 동시에 둘이 될 수 없다(재장전은 볼트 조작을 끊고 시작)
 // FirePending = 쏜 뒤 볼트 조작을 기다림(조준 유지, 발사 막음), FireAction = 볼트 조작 중(조준 막음), Reloading = 재장전 중(쏘기·조준·질주 막음)
+// Holstering·Drawing = 총을 넣거나 꺼내는 중(쏘기·조준·재장전·질주·다시 넣기 막음). 손에 든 총이 등으로 바뀌는 시점은 자세(Holstered)가 정한다
 enum class EHuntWeaponAction : uint8
 {
 	None,
 	FirePending,
 	FireAction,
 	Reloading,
+	Holstering,
+	Drawing,
 };
 
 UCLASS()
@@ -84,8 +88,12 @@ public:
 	float GetMagnification() const;
 	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
 	AHuntWeapon* GetLensWeapon() const { return LensWeapon; }
+	// 총을 넣은 상태(맨손)인지. 총 액터 3개는 그대로 살아 있다
+	bool IsWeaponHolstered() const { return Stance == EHuntWeaponStance::Holstered; }
+	// 총을 넣거나 꺼내는 동작 중인지
+	bool IsHolsterActionPlaying() const { return WeaponAction == EHuntWeaponAction::Holstering || WeaponAction == EHuntWeaponAction::Drawing; }
 	const UWeaponDefinition* GetWeaponDefinition() const;
-	// 지금 쓰는 총 계열 애님 레이어. 장착된 총몸에 레이어가 있으면 그것, 없으면 총 DA의 것
+	// 지금 쓸 애님 레이어. 넣은 상태면 맨손, 아니면 장착된 총몸의 것(없으면 총 DA의 것)
 	TSubclassOf<UAnimInstance> GetThirdPersonAnimLayers() const;
 	TSubclassOf<UAnimInstance> GetFirstPersonAnimLayers() const;
 
@@ -134,12 +142,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void OpenBolt();
 
-	// 전신 총을 ik_hand_gun에 붙인다. ABP가 ik_hand_gun에 weapon_r을 복사한다(평소엔 손 자리, 손이 총을 놓는 클립은 weapon_r에 총 위치를 구움)
+	// 넣기·꺼내기 동작에서 총이 등 소켓에 있는 시점(1인칭 클립의 AN_HolsterSwap 노티파이). 내 총·전신 총을 손↔등으로 옮기고 애님 레이어를 같이 바꾼다
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void SwapHolsteredWeapon();
+
+	// 전신 총을 붙인다. 넣은 상태면 등 소켓(Socket_Sling), 아니면 ik_hand_gun. ABP가 ik_hand_gun에 weapon_r을 복사한다(평소엔 손 자리, 손이 총을 놓는 클립은 weapon_r에 총 위치를 구움)
 	void AttachBodyWeapon();
 
 	// 총을 붙이는 뼈(1인칭 팔·전신 공통). 손 IK 목표도 이 뼈 기준으로 계산한다
 	// 1인칭: LPSP 애니메이션은 총을 ik_hand_gun(SOCKET_Weapon)으로 움직이고 손은 그 총을 잡는다
 	static inline const FName WeaponBoneName = FName(TEXT("ik_hand_gun"));
+
+	// 전신 메시(SKM_Manny_Simple)의 등 소켓(spine_05). 넣은 총의 원점이 여기에 오고 +Y가 총열, 모든 총이 같은 자리를 쓴다
+	static inline const FName SlingSocketName = FName(TEXT("Socket_Sling"));
 
 	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
 	static inline const FName FirstPersonActionSlot = FName(TEXT("DefaultSlot"));
@@ -226,6 +241,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> MagnificationAdjustAction;
 
+	// 누를 때마다 총 넣기·꺼내기
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> HolsterAction;
+
 	// BeginPlay에서 이 총을 스폰해 손에 든다. 비워두면 맨손
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UWeaponDefinition> DefaultWeapon;
@@ -246,7 +265,14 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Weapon")
 	FHuntWeaponLoadout Loadout;
 
-	// 지금 연결된 총 계열 애님 레이어(바꿀 때 끊기 위해)
+	// 총을 넣은 동안(맨손) 총 계열 대신 연결하는 애님 레이어
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TSubclassOf<UAnimInstance> UnarmedThirdPersonLayers;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TSubclassOf<UAnimInstance> UnarmedFirstPersonLayers;
+
+	// 지금 연결된 애님 레이어(바꿀 때 끊기 위해)
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> LinkedThirdPersonLayers;
 
@@ -288,6 +314,13 @@ private:
 	void StartFire();
 	void StopFire();
 	void ToggleFireMode();
+	// 넣기·꺼내기 동작을 시작한다. 다른 동작(재장전·볼트 조작·넣기·꺼내기) 중이면 무시한다
+	void ToggleHolster();
+	// 총을 넣은 상태(내 총·전신 총은 등으로, 렌즈 총 숨김, 맨손 애님 레이어)로 바꾸거나 되돌린다
+	void SetWeaponHolstered(bool bHolster);
+	void FinishHolsterAction();
+	// 총이 손에 있어 조준·재장전 등을 할 수 있는지(넣었거나 넣고 꺼내는 중이면 false)
+	bool IsWeaponInHands() const { return !IsWeaponHolstered() && !IsHolsterActionPlaying(); }
 	void AdjustZero(const FInputActionValue& Value);
 	void AdjustMagnification(const FInputActionValue& Value);
 	void StartAim();
@@ -315,12 +348,15 @@ private:
 	// 있던 총 3개를 지우고 이 종류로 1인칭 팔용(EquippedWeapon)·전신용(BodyWeapon)·렌즈 속(LensWeapon)을 스폰한다(부착물 없이)
 	void SpawnWeapons(UWeaponDefinition* Definition);
 	AHuntWeapon* SpawnWeapon(UWeaponDefinition* Definition);
+	// 1인칭 총을 붙인다. 넣은 상태면 가슴 뼈의 등 자리(전신 Socket_Sling과 같은 값), 아니면 ik_hand_gun
 	void AttachFirstPersonWeapon();
+	// 총을 든 동안의 끈 모양(넣기 끈 애님의 첫 모양)으로 둔다. 넣은 상태면 넣기 끈 애님의 끝 모양
+	void ResetSlings();
 	// LensWeapon을 1인칭 총에 겹쳐 붙이고 렌즈 안 전용으로 설정한다. 부착물을 단 뒤에 호출
 	void SetupLensWeapon();
 	// 레티클 포스트프로세스에 장착된 조준경의 레티클을 넣는다(없으면 머티리얼 기본값). 부착물을 단 뒤에 호출
 	void ApplyScopeReticle();
-	// 총 계열 애님 레이어(총몸 → 총 DA)를 전신·1인칭 팔 애님에 연결한다. 이전에 연결한 레이어가 다르면 먼저 끊는다
+	// 애님 레이어(총몸 → 총 DA, 넣은 상태면 맨손)를 전신·1인칭 팔 애님에 연결한다. 이전에 연결한 레이어가 다르면 먼저 끊는다
 	void LinkWeaponAnimLayers();
 
 	// 이동 속도·걸음 상태

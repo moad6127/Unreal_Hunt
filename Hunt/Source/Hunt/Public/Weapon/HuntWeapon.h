@@ -69,6 +69,7 @@ public:
 	void PlayMuzzleFlash() const;
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
+	USkeletalMeshComponent* GetSling() const { return Sling; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
 
 	// 총몸 슬롯에 달린 총몸 (없으면 nullptr)
@@ -112,6 +113,10 @@ public:
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMeshComponent> Mesh;
+
+	// 멜빵끈. 총 메시 공간에서 끈 애님을 재생한다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<USkeletalMeshComponent> Sling;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UWeaponAttachmentComponent> Attachments;

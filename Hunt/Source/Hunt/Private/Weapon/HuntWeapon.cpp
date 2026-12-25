@@ -28,6 +28,10 @@ AHuntWeapon::AHuntWeapon()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetRootComponent(Mesh);
 
+	Sling = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Sling"));
+	Sling->SetupAttachment(Mesh);
+	Sling->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	Attachments = CreateDefaultSubobject<UWeaponAttachmentComponent>(TEXT("Attachments"));
 }
 
@@ -37,6 +41,7 @@ void AHuntWeapon::OnConstruction(const FTransform& Transform)
 
 	// 레벨 배치·BP·스폰 모두 Definition의 메시를 따르도록 여기서 설정
 	Mesh->SetSkeletalMesh(Definition ? Definition->Mesh : nullptr);
+	Sling->SetSkeletalMesh(Definition ? Definition->SlingMesh : nullptr);
 }
 
 const UChassisAttachmentDefinition* AHuntWeapon::GetChassis() const

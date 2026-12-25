@@ -64,7 +64,8 @@ FVector UHuntAnimInstance::GetFootLocal(int32 Side) const
 bool UHuntAnimInstance::TryPlayCrossedStop()
 {
 	// 옆걸음으로 멈출 때 두 발이 꼬여 있을 때만. 클립의 시작 속도(186)를 멈춤 진입 속도(약 150)에 맞춘다
-	return GetFeetSideGap() < 0.f && TryPlayStopClip(CrossedStopClips, 0.8f, 186.f);
+	// 조준 걷기(110)는 클립의 루트 모션보다 느려서 키를 뗀 뒤 오히려 빨라지고 멀리 밀린다. 조준 중에는 쓰지 않는다
+	return Character->GetAimBlend() <= 0.f && GetFeetSideGap() < 0.f && TryPlayStopClip(CrossedStopClips, 0.8f, 186.f);
 }
 
 bool UHuntAnimInstance::TryPlayJogStop()
@@ -367,10 +368,13 @@ void UHuntAnimInstance::UpdateGaitBlend()
 {
 	// 걷기·조깅 재생 속도 하한. 너무 느리게 재생하면 슬로모션처럼 보인다
 	constexpr float MinPlayRate = 0.85f;
+	// 뒤로 갈 때는 이 속도(cm/s)보다 빨라야 조깅 걸음을 쓴다. 뒤 조깅(210)은 조깅 샘플(350)을 하한까지 늦춰도 다리가 더 빨라 발이 미끄러지므로
+	// 걷기 걸음을 빨리 재생한다. 뒤쪽 옆(약 260 이상)은 조깅 그대로
+	constexpr float MinBackwardRunSpeed = 230.f;
 
 	// 조깅 중이어도 걷기 샘플보다 느리면(벽에 막혀 미끄러질 때, 멈추는 중) 걷기로 바꾼다
 	// 조깅 블렌드스페이스는 조깅 샘플 속도로 고정되어 느리면 큰 보폭을 슬로모션으로 밟는다
-	bRunGait = Character->IsRunGait() && GroundSpeed > WalkAnimSpeed;
+	bRunGait = Character->IsRunGait() && GroundSpeed > (bMovingBackward ? MinBackwardRunSpeed : WalkAnimSpeed);
 	// 느릴 때는 재생 속도를 MinPlayRate까지만 내리고, 나머지는 Idle과 섞어(블렌드 속도) 보폭을 줄여 맞춘다
 	WalkPlayRate = FMath::Max(GroundSpeed / WalkAnimSpeed, MinPlayRate);
 	WalkBlendSpeed = FMath::Min(GroundSpeed / WalkPlayRate, WalkAnimSpeed);
@@ -463,6 +467,7 @@ void UHuntAnimInstance::UpdateSprintBlend(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateStanceAlphas()
 {
+	bWeaponHolstered = Character->IsWeaponHolstered();
 	AimAlpha = Character->GetAimBlend();
 	// 내린 자세 애디티브는 지향사격 상체 기준이라 질주 상체 자세 위에서는 뺀다
 	WallBlockAlpha = Character->GetWallBlockAlpha() * (1.f - SprintAlpha);
@@ -477,13 +482,15 @@ void UHuntAnimInstance::UpdateStanceAlphas()
 	RelaxedArmsAlpha = FMath::Lerp(RelaxedAlpha, 1.f, SprintAlpha);
 	// 벽에 막혀 총을 내리면 대기 자세처럼 AO를 끄고 머리만 시선 애디티브로 위아래를 본다(ABP 시선 Alpha = 1 - AimOffsetAlpha)
 	// 질주도 대기 팔 경로를 쓰므로 AO를 끈다. 켜 두면 아래를 볼 때 상체만 숙여져 질주 팔에 몸이 박힌다(11-24 PIE)
-	AimOffsetAlpha = 1.f - FMath::Max(RelaxedArmsAlpha, WallBlockAlpha);
+	// 맨손은 겨눌 총이 없으므로 머리만 본다
+	AimOffsetAlpha = bWeaponHolstered ? 0.f : 1.f - FMath::Max(RelaxedArmsAlpha, WallBlockAlpha);
 }
 
 void UHuntAnimInstance::UpdateLeftHandIK()
 {
 	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
-	const bool bHasWeapon = Weapon && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
+	// 넣은 총은 전신 메시의 등 소켓에 붙어 있으므로 손이 잡으러 가지 않게 뺀다
+	const bool bHasWeapon = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
 	// 총 동작 슬롯(재장전 등)이 섞인 만큼 손 IK를 꺼서 손이 애니메이션대로 움직이게 한다
 	const float GripAlpha = 1.f - ActionMontageWeight;
 	LeftHandIKAlpha = bHasWeapon ? GripAlpha : 0.f;
@@ -507,7 +514,7 @@ void UHuntAnimInstance::UpdateRightHandIK()
 {
 	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
 	FTransform GripTransform;
-	const bool bRightHand = Weapon && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent() && Weapon->GetRightHandGripTransform(GripTransform);
+	const bool bRightHand = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent() && Weapon->GetRightHandGripTransform(GripTransform);
 	// 총 동작 클립(재장전·볼트 조작)은 준비 자세 grip으로 weapon_r을 구웠으므로 몽타주가 섞인 만큼 대기 손 grip을 뺀다
 	RightHandRelaxedAlpha = 0.f;
 	FTransform RelaxedHand;
@@ -530,6 +537,7 @@ void UHuntAnimInstance::UpdateAimPitch()
 	const FRotator AimRotation = Character->GetController() ? Character->GetControlRotation() : Character->GetBaseAimRotation();
 	// 벽 앞·대기 자세에서는 AO가 꺼지고(AimOffsetAlpha) 이 피치는 시선 애디티브가 쓴다
 	AimPitch = FRotator::NormalizeAxis(AimRotation.Pitch);
+	ActionAimPitch = Character->IsHolsterActionPlaying() ? 0.f : AimPitch;
 }
 
 void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)

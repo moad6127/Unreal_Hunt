@@ -66,7 +66,7 @@ void UHuntFirstPersonAnimInstance::UpdateLeftHandIK()
 {
 	const AHuntWeapon* Weapon = Character->GetEquippedWeapon();
 	FVector GripLocation;
-	const bool bLeftHandIK = Weapon && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent() && Weapon->GetFirstPersonLeftHandGripLocation(GripLocation);
+	const bool bLeftHandIK = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent() && Weapon->GetFirstPersonLeftHandGripLocation(GripLocation);
 	if (bLeftHandIK)
 	{
 		// 총이 ik_hand_gun에 붙어 있으므로 이 상대값은 프레임 지연 없이 정확하다

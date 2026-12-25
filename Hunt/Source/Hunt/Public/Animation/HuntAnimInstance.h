@@ -118,7 +118,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float LeanLR = 0.f;
 
-	// 기울기 애디티브 가중치는 ABP가 GroundSpeed로 정한다(150 → 0.5, 350 이상 → 1, ALS Weight_Gait와 같은 비율)
+	// 기울기 애디티브 가중치는 ABP가 GroundSpeed로 정한다(0 → 0, 350 이상 → 1). 설 때 0이 되어야 상체가 뒤로 젖혀진 채 남지 않는다
 
 	// 걸음 상태(false = 걷기, true = 조깅·질주). ABP는 걷기용·조깅용 블렌드스페이스를 섞지 않고 이 값으로 바꿔 끼운다(관성 블렌딩)
 	// 걷기와 조깅을 한 블렌드스페이스 안에서 섞으면 중간 자세에서 다리가 모여 보이기 때문
@@ -177,6 +177,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimPitch = 0.f;
 
+	// 총 동작(볼트 조작·재장전) 중 총·가슴·머리가 따라갈 시선 상하 각도(CR_HuntActionAim). 넣기·꺼내기는 총이 등 소켓과 맞아야 하므로 0
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float ActionAimPitch = 0.f;
+
 	// 조준 블렌드(0~1). 조준 자세 블렌드 가중치로 쓴다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimAlpha = 0.f;
@@ -202,7 +206,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float ActionSlotWeight = 0.f;
 
-	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedAlpha, WallBlockAlpha)
+	// 총을 넣은 상태(맨손). ABP가 총 자세 블렌드를 건너뛰고 걸음 포즈(Base)를 그대로 쓴다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	bool bWeaponHolstered = false;
+
+	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedAlpha, WallBlockAlpha), 맨손이면 0
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimOffsetAlpha = 1.f;
 

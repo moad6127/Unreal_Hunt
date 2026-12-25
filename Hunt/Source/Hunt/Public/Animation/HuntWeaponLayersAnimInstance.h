@@ -55,6 +55,9 @@ protected:
 
 	// 메인 ABP(UHuntAnimInstance) 값 복사. 뜻은 메인의 같은 이름 변수 설명을 본다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Main")
+	float GroundSpeed = 0.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Main")
 	float AimYaw = 0.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Main")

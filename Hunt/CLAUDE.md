@@ -77,7 +77,7 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 - **총 계열 애님 레이어 (Lyra 방식):** 메인 ABP는 총과 무관한 것만, 총마다 다른 포즈는 레이어(`ALI_HuntWeapon3P`·`ALI_HuntWeaponFP`). 총 DA의 레이어 클래스를 장착 때 연결한다(`AHuntCharacter::LinkWeaponAnimLayers`). 상세는 `Docs/AnimationOverview.md`.
 - **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹, SceneCapture(PIP)는 쓰지 않는다. 실제 시야 기준(`AHuntCharacter::GetAimFOV`, 레티클 mil = 실제 mil). 상세는 `Docs/ScopeDesign.md`.
 - **영점 (배그식 각도 고정):** 탄은 총구에서 영점 지점(`AHuntWeapon::GetZeroPoint`)을 향한다. 다음 단계는 `Docs/AttachmentPlan.md` 4단계.
-- **총 넣기(맨손):** 계획만(M4 전). 총 액터는 유지하고 넣은 상태만 추가(숨김 + 전신 총은 등 소켓 + 맨손 애님 레이어). 총 변경은 허브에서만, 사냥맵에서는 총 한 자루. 상세는 `Docs/HolsterPlan.md`.
+- **총 넣기(맨손):** 구현됨(H, `AHuntCharacter::ToggleHolster`). 총 액터는 유지하고 넣은 상태만 추가(총은 등 소켓, 맨손 애님 레이어). 넣기·꺼내기 동작은 총몸 DA의 `HolsterAnims`·`DrawAnims`, 멜빵끈은 총 DA의 `SlingMesh`라 새 총은 이 칸을 채운다. 총 변경은 허브에서만, 사냥맵에서는 총 한 자루. 상세는 `Docs/HolsterPlan.md`.
 - **사격 연출·완성도 (12-21 계획):** 카메라 펀치는 구현됨(위로만 튐, 기울기·좌우·시야각은 멀미로 금지, `Docs/CameraPunch.md`). 총소리도 구현됨(발사음은 총 DA의 태그, 조작음은 1인칭 애님 노티파이, 확정된 소리는 요청 없이 변경 금지, `Docs/FireSound.md`). 총구 화염도 구현됨(총구 부착물 DA의 `MuzzleFlash`, 비면 총 DA 기본). 나머지는 구현 전: 탄피·탄착은 M2 마무리, 작업대 피드백은 M3, 숨 흔들림·탄 카메라·혈흔은 M4. 상세는 `Docs/PolishPlan.md`.
 - **벽 앞 총 내리기:** 구현됨(`AHuntCharacter::UpdateWallBlock` → `WallBlockAlpha`). 보강 계획은 `Docs/CharacterDesign.md`.
 - **레벨 구조 (11-29 결정):** 허브(사냥 기지) 안에 사격장·작업대(M3)·상점(M5)·사냥터 출발 지점(M4)을 모아 개조 → 시험 사격을 맵 이동 없이 한다. 사냥터는 맵마다 따로(`OpenLevel`), World Partition은 M5 이후. 맵 이동 시 개조 상태는 `GameInstance`(M4) → `SaveGame`(M5).
@@ -104,3 +104,11 @@ M5 이후에 직접 재미를 판단하고, 멀티플레이와 콘텐츠 확장 
 - UE 네이밍 규칙을 따른다 (`A`/`U`/`F`/`E` 접두사, PascalCase).
 - 새 C++ 파일을 만들면 위의 projectfiles 명령으로 Visual Studio 프로젝트를 새로고침한다.
 - 상세 설계와 진행 상황은 `Docs/`에 둔다. CLAUDE.md에는 요약과 문서 위치만 적는다.
+
+### 토큰 절약
+
+- `HuntCharacter.cpp`처럼 긴 소스 파일은 통째로 읽지 않는다. 검색으로 위치를 찾아 필요한 구간만 읽고, 하위 에이전트에도 읽을 함수나 구간을 지정한다.
+- 긴 명령 출력(빌드 로그 등)은 파일로 저장하고 오류와 요약만 본다. 원인을 못 찾으면 범위를 넓힌다.
+- 비교용 이미지는 한 장으로 합치고, 눈으로 확인해야 할 때만 찍는다.
+- 자료 조사와 문서 요약은 Sonnet 하위 에이전트에 맡기고 결론과 근거만 받는다. 설계 판단은 맡기지 않는다.
+- 작업 하나가 끝나면 `Docs/`의 관련 문서에 상태를 갱신하고, 다음 작업은 새 세션에서 시작하도록 권한다.

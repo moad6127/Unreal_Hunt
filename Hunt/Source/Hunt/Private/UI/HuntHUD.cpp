@@ -19,7 +19,8 @@ void AHuntHUD::DrawHUD()
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetOwningPawn());
 	const AHuntWeapon* Weapon = Character ? Character->GetEquippedWeapon() : nullptr;
 	const UWeaponDefinition* Definition = Weapon ? Weapon->Definition.Get() : nullptr;
-	if (!Definition || !PlayerOwner || !PlayerOwner->PlayerCameraManager)
+	// 총을 넣으면(맨손) 크로스헤어를 그리지 않는다
+	if (!Definition || Character->IsWeaponHolstered() || !PlayerOwner || !PlayerOwner->PlayerCameraManager)
 	{
 		return;
 	}

@@ -101,7 +101,7 @@ struct FHuntGripPoses
 	TObjectPtr<UAnimSequence> Relaxed;
 };
 
-// 총 동작(발사·재장전) 한 번에 같이 재생할 애니메이션. 빈 칸은 재생하지 않는다
+// 총 동작(발사·재장전·넣기) 한 번에 같이 재생할 애니메이션. 빈 칸은 재생하지 않는다
 USTRUCT(BlueprintType)
 struct FHuntWeaponActionAnims
 {
@@ -122,6 +122,14 @@ struct FHuntWeaponActionAnims
 	// 전신에 붙은 총 메시. 전신 손 동작(ThirdPerson)에 맞춘 타이밍
 	UPROPERTY(EditDefaultsOnly)
 	TObjectPtr<UAnimSequenceBase> BodyWeapon;
+
+	// 1인칭 총에 달린 멜빵끈(총 메시 공간). 넣기·꺼내기만 쓴다. 넣기의 첫 모양이 총을 든 동안 늘어진 모양이다
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> Sling;
+
+	// 전신 총에 달린 멜빵끈
+	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimSequenceBase> BodySling;
 };
 
 // 총 구성(태그)에 따라 고르는 동작 애님 묶음. 총몸 DA → 총 DA의 ActionAnimSets 순서로 보고,
@@ -151,4 +159,12 @@ struct FHuntWeaponActionAnimSet
 	// 탄을 다 쓴 뒤 재장전(노리쇠 멈춤 풀기까지)
 	UPROPERTY(EditDefaultsOnly)
 	FHuntWeaponActionAnims ReloadEmptyAnims;
+
+	// 총을 등에 메기. 대기 자세에서 시작해 맨손(끈 쥔) 자세로 끝난다. 총이 등 소켓에 온 뒤 AN_HolsterSwap 노티파이(1인칭 클립)가 맨손으로 바꾼다. 비어 있으면 동작 없이 바로 멘다
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims HolsterAnims;
+
+	// 멘 총 꺼내기. 맨손 자세에서 시작해 대기 자세로 끝난다
+	UPROPERTY(EditDefaultsOnly)
+	FHuntWeaponActionAnims DrawAnims;
 };

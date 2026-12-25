@@ -177,7 +177,7 @@ bool AHuntCharacter::ApplyLoadout(const FHuntWeaponLoadout& NewLoadout)
 	// 동작 애님이 DA 안의 애님 주소(PendingFireAnims)를 들고 있고 탄 상태가 중간이라 바꾸지 않는다
 	if (WeaponAction != EHuntWeaponAction::None)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("재장전·볼트 조작 중이라 로드아웃을 바꾸지 않음"));
+		UE_LOG(LogTemp, Warning, TEXT("총 동작(재장전·볼트 조작·넣기·꺼내기) 중이라 로드아웃을 바꾸지 않음"));
 		return false;
 	}
 
@@ -205,6 +205,7 @@ bool AHuntCharacter::ApplyLoadout(const FHuntWeaponLoadout& NewLoadout)
 	AttachFirstPersonWeapon();
 	AttachBodyWeapon();
 	SetupLensWeapon();
+	ResetSlings();
 	ApplyScopeReticle();
 	UpdateWeaponVisibility();
 	LinkWeaponAnimLayers();
@@ -308,12 +309,12 @@ void AHuntCharacter::LinkWeaponAnimLayers()
 
 TSubclassOf<UAnimInstance> AHuntCharacter::GetThirdPersonAnimLayers() const
 {
-	return FindAnimLayers(EquippedWeapon, &UChassisAttachmentDefinition::ThirdPersonAnimLayers, &UWeaponDefinition::ThirdPersonAnimLayers);
+	return IsWeaponHolstered() ? UnarmedThirdPersonLayers : FindAnimLayers(EquippedWeapon, &UChassisAttachmentDefinition::ThirdPersonAnimLayers, &UWeaponDefinition::ThirdPersonAnimLayers);
 }
 
 TSubclassOf<UAnimInstance> AHuntCharacter::GetFirstPersonAnimLayers() const
 {
-	return FindAnimLayers(EquippedWeapon, &UChassisAttachmentDefinition::FirstPersonAnimLayers, &UWeaponDefinition::FirstPersonAnimLayers);
+	return IsWeaponHolstered() ? UnarmedFirstPersonLayers : FindAnimLayers(EquippedWeapon, &UChassisAttachmentDefinition::FirstPersonAnimLayers, &UWeaponDefinition::FirstPersonAnimLayers);
 }
 
 AHuntWeapon* AHuntCharacter::SpawnWeapon(UWeaponDefinition* Definition)
@@ -334,6 +335,16 @@ void AHuntCharacter::AttachFirstPersonWeapon()
 
 	EquippedWeapon->GetMesh()->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
 	EquippedWeapon->GetMesh()->SetBoundsScale(FirstPersonWeaponBoundsScale);
+	EquippedWeapon->GetSling()->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	EquippedWeapon->GetSling()->SetBoundsScale(FirstPersonWeaponBoundsScale);
+	if (IsWeaponHolstered())
+	{
+		// 1인칭 팔 메시에는 등 소켓이 없어 전신 소켓 값을 같은 뼈에 쓴다(소켓이 없는 메시면 팔 원점). 총은 카메라 뒤에 있고 어깨에 걸친 끈만 보인다
+		const USkeletalMeshSocket* SlingSocket = GetMesh()->GetSocketByName(SlingSocketName);
+		EquippedWeapon->AttachToComponent(FirstPersonArms, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SlingSocket ? SlingSocket->BoneName : NAME_None);
+		EquippedWeapon->GetRootComponent()->SetRelativeTransform(SlingSocket ? SlingSocket->GetSocketLocalTransform() : FTransform::Identity);
+		return;
+	}
 	EquippedWeapon->AttachToComponent(FirstPersonArms, FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponBoneName);
 	// 총의 Socket_Grip이 손 기준점에 오게 옮긴다. 회전은 그대로 둬야 총 축이 시선과 평행하다
 	EquippedWeapon->GetRootComponent()->SetRelativeLocationAndRotation(FirstPersonWeaponOffset - EquippedWeapon->GetRightHandGripOffset(), FRotator::ZeroRotator);
@@ -347,8 +358,31 @@ void AHuntCharacter::AttachBodyWeapon()
 
 	// 전신 메시 설정을 따른다: 기본은 내 화면에서 숨기고 그림자만 남김, 3인칭 테스트 BP(None)에서는 보임
 	BodyWeapon->GetMesh()->SetFirstPersonPrimitiveType(GetMesh()->FirstPersonPrimitiveType);
+	BodyWeapon->GetSling()->SetFirstPersonPrimitiveType(GetMesh()->FirstPersonPrimitiveType);
+	if (IsWeaponHolstered())
+	{
+		BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, SlingSocketName);
+		return;
+	}
 	BodyWeapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponBoneName);
 	SetBodyWeaponRelaxedGrip(0.f);
+}
+
+void AHuntCharacter::ResetSlings()
+{
+	const FHuntWeaponActionAnims& Anims = EquippedWeapon->GetActionAnims(&FHuntWeaponActionAnimSet::HolsterAnims);
+	const TPair<USkeletalMeshComponent*, UAnimSequenceBase*> SlingAnims[] = { { EquippedWeapon->GetSling(), Anims.Sling }, { BodyWeapon->GetSling(), Anims.BodySling } };
+	for (const TPair<USkeletalMeshComponent*, UAnimSequenceBase*>& Pair : SlingAnims)
+	{
+		// 끈 애님이 없는 구성은 늘어진 모양을 모르므로 숨긴다
+		Pair.Key->SetVisibility(Pair.Value != nullptr);
+		if (Pair.Value)
+		{
+			Pair.Key->PlayAnimation(Pair.Value, false);
+			Pair.Key->SetPosition(IsWeaponHolstered() ? Pair.Value->GetPlayLength() : 0.f);
+			Pair.Key->Stop();
+		}
+	}
 }
 
 void AHuntCharacter::SetupLensWeapon()
@@ -357,7 +391,7 @@ void AHuntCharacter::SetupLensWeapon()
 	// 렌즈로 본 것처럼 배율만큼 확대되고 고배율에서는 총열이 렌즈 원 밖으로 벗어난다
 	LensWeapon->AttachToComponent(EquippedWeapon->GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 
-	// 조준경 자체는 렌즈 안을 가리므로 그리지 않는다
+	// 조준경 자체는 렌즈 안을 가리므로, 끈은 렌즈 마스크가 없어 화면 전체에 나오므로 그리지 않는다
 	const UStaticMeshComponent* Optic = LensWeapon->GetAttachments()->FindAttachmentSocketMesh(EHuntAttachmentSlot::Optic, SightSocketName);
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(LensWeapon);
 	for (UPrimitiveComponent* Primitive : Primitives)
@@ -368,7 +402,7 @@ void AHuntCharacter::SetupLensWeapon()
 		Primitive->SetCastShadow(false);
 		Primitive->SetAffectDistanceFieldLighting(false);
 		Primitive->SetVisibleInRayTracing(false);
-		Primitive->SetVisibility(Primitive != Optic);
+		Primitive->SetVisibility(Primitive != Optic && Primitive != LensWeapon->GetSling());
 	}
 }
 
@@ -412,7 +446,7 @@ void AHuntCharacter::UpdateWeaponVisibility()
 	// 1인칭 팔의 총은 내 캐릭터에서만 보인다. 다른 사람 캐릭터는 전신 손의 총(BodyWeapon)만 보인다
 	// 팔을 숨기면(3인칭 테스트 BP) 붙어 있는 총 액터는 같이 숨겨지지 않으므로 따로 숨긴다
 	EquippedWeapon->SetActorHiddenInGame(!IsLocallyControlled() || FirstPersonArms->bHiddenInGame);
-	LensWeapon->SetActorHiddenInGame(EquippedWeapon->IsHidden());
+	LensWeapon->SetActorHiddenInGame(EquippedWeapon->IsHidden() || IsWeaponHolstered());
 }
 
 const UWeaponDefinition* AHuntCharacter::GetWeaponDefinition() const
@@ -425,7 +459,7 @@ bool AHuntCharacter::CanSprint(float Angle) const
 	// 입력 방향이 정면에서 이 각도(도) 안일 때만 질주한다. 벗어나면 조깅/걷기 속도로 돌아간다
 	constexpr float SprintMaxAngle = 20.f;
 
-	return Stance != EHuntWeaponStance::Aiming && WeaponAction != EHuntWeaponAction::Reloading && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
+	return Stance != EHuntWeaponStance::Aiming && WeaponAction != EHuntWeaponAction::Reloading && !IsHolsterActionPlaying() && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
 }
 
 float AHuntCharacter::GetCurrentSpread() const
@@ -457,7 +491,7 @@ void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 	constexpr float WallBlockSweepRadius = 10.f;
 
 	float Target = 0.f;
-	if (EquippedWeapon)
+	if (EquippedWeapon && IsWeaponInHands())
 	{
 		const FRotator ViewRotation = GetControlRotation();
 		const FVector Start = FirstPersonCamera->GetComponentLocation() + ViewRotation.RotateVector(WallBlockSweepOffset);
@@ -493,7 +527,8 @@ void AHuntCharacter::UpdateStance(float DeltaSeconds)
 		}
 	}
 	// 웅크리면 대기 자세 대신 준비 자세: 총을 내린 대기 자세는 왼팔이 올라온 무릎을 뚫는다(모든 총 공통)
-	const bool bLowering = Stance == EHuntWeaponStance::Relaxed && !bIsCrouched;
+	// 넣은 동안에도 대기 자세 값으로 두어, 꺼내면 대기 자세에서 이어진다
+	const bool bLowering = (Stance == EHuntWeaponStance::Relaxed || IsWeaponHolstered()) && !bIsCrouched;
 	RelaxedAlpha = FMath::FInterpConstantTo(RelaxedAlpha, bLowering ? 1.f : 0.f, DeltaSeconds, 1.f / (bLowering ? LowerTime : RaiseTime));
 }
 
@@ -566,7 +601,7 @@ void AHuntCharacter::ShowAmmoDebugText() const
 	constexpr int32 AmmoDebugMessageKey = 7101;
 
 	// shortcut: 탄 수를 화면 디버그 글자로 보여 준다, 오버레이 위젯(HUD)에 탄약 표시를 만들면 지운다
-	if (GEngine && EquippedWeapon)
+	if (GEngine && EquippedWeapon && !IsWeaponHolstered())
 	{
 		GEngine->AddOnScreenDebugMessage(AmmoDebugMessageKey, 0.f, FColor::White,
 			FString::Printf(TEXT("Ammo %d+%d / %d%s"), EquippedWeapon->GetAmmo(), EquippedWeapon->IsChambered() ? 1 : 0, EquippedWeapon->GetMagazineCapacity(), WeaponAction == EHuntWeaponAction::Reloading ? TEXT("  (Reloading)") : TEXT("")));
@@ -576,13 +611,16 @@ void AHuntCharacter::ShowAmmoDebugText() const
 void AHuntCharacter::UpdateMovementSpeed(float DeltaSeconds)
 {
 	// 최대 속도 = 걷기/달리기 속도 × 입력 방향 비율(정면 1 → 옆 StrafeSpeedScale → 뒤 BackwardSpeedScale)
-	// 넘친 속도는 이동 컴포넌트가 감속으로 줄인다. 입력이 없을 때는 직전 값을 유지한다
+	// 넘친 속도는 이동 컴포넌트가 감속으로 줄인다
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	const FVector InputDirection = Movement->GetCurrentAcceleration().GetSafeNormal2D();
 	if (InputDirection.IsNearlyZero())
 	{
 		// 멈추는 중: 실제 속도가 걷기와 조깅의 중간 아래로 내려가면 걷기 걸음으로 감속한다
-		bRunGait = bRunGait && GetVelocity().Size2D() > (WalkSpeed + RunSpeed) * 0.5f;
+		const float GroundSpeed = GetVelocity().Size2D();
+		bRunGait = bRunGait && GroundSpeed > (WalkSpeed + RunSpeed) * 0.5f;
+		// 최대 속도도 실제 속도를 따라 내린다. 질주 값이 남으면 멈춘 뒤 조준 걷기를 시작할 때 그 속도까지 튀어 나간다
+		Movement->MaxWalkSpeed = FMath::Min(Movement->MaxWalkSpeed, FMath::Max(GroundSpeed, WalkSpeed));
 		return;
 	}
 
@@ -1182,6 +1220,7 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &AHuntCharacter::Interact);
 	EnhancedInput->BindAction(ReloadAction, ETriggerEvent::Started, this, &AHuntCharacter::StartReload);
 	EnhancedInput->BindAction(FireModeAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleFireMode);
+	EnhancedInput->BindAction(HolsterAction, ETriggerEvent::Started, this, &AHuntCharacter::ToggleHolster);
 	EnhancedInput->BindAction(ZeroAdjustAction, ETriggerEvent::Started, this, &AHuntCharacter::AdjustZero);
 	// Started는 휠을 연속 프레임으로 굴리면 첫 칸만 잡으므로 Triggered
 	EnhancedInput->BindAction(MagnificationAdjustAction, ETriggerEvent::Triggered, this, &AHuntCharacter::AdjustMagnification);
@@ -1189,15 +1228,78 @@ void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 
 void AHuntCharacter::ToggleFireMode()
 {
-	if (EquippedWeapon)
+	if (EquippedWeapon && IsWeaponInHands())
 	{
 		EquippedWeapon->ToggleFireMode();
 	}
 }
 
+void AHuntCharacter::ToggleHolster()
+{
+	// 동작 중에는 막으므로 넣은 상태에서 다른 동작이 끝나(FinishReload·FinishFireAction) 자세를 바꾸는 일은 없다
+	if (!EquippedWeapon || WeaponAction != EHuntWeaponAction::None)
+	{
+		return;
+	}
+	const bool bDraw = IsWeaponHolstered();
+	if (!bDraw)
+	{
+		// 조준·준비를 풀고 대기 자세로 두면 조준은 평소 속도로 풀린다. 연사와 총을 든 뒤 쏘기로 한 발사도 끊는다
+		Stance = EHuntWeaponStance::Relaxed;
+		bAimHeld = false;
+		EquippedWeapon->StopFire();
+		bFireAfterRaise = false;
+	}
+	WeaponAction = bDraw ? EHuntWeaponAction::Drawing : EHuntWeaponAction::Holstering;
+
+	const float Duration = PlayWeaponActionAnims(EquippedWeapon->GetActionAnims(bDraw ? &FHuntWeaponActionAnimSet::DrawAnims : &FHuntWeaponActionAnimSet::HolsterAnims));
+	// 동작 애니메이션이 없는 구성은 바로 바꾼다
+	if (Duration > 0.f)
+	{
+		FTimerHandle HolsterTimer;
+		GetWorldTimerManager().SetTimer(HolsterTimer, this, &AHuntCharacter::FinishHolsterAction, Duration);
+	}
+	else
+	{
+		FinishHolsterAction();
+	}
+}
+
+void AHuntCharacter::SwapHolsteredWeapon()
+{
+	if (IsHolsterActionPlaying())
+	{
+		SetWeaponHolstered(WeaponAction == EHuntWeaponAction::Holstering);
+	}
+}
+
+void AHuntCharacter::FinishHolsterAction()
+{
+	// 노티파이가 없거나 몽타주가 끊겨 못 받았을 때를 위해 끝에서도 바꾼다(이미 바꿨으면 그대로)
+	SwapHolsteredWeapon();
+	WeaponAction = EHuntWeaponAction::None;
+}
+
+void AHuntCharacter::SetWeaponHolstered(bool bHolster)
+{
+	if (IsWeaponHolstered() == bHolster)
+	{
+		return;
+	}
+	Stance = bHolster ? EHuntWeaponStance::Holstered : EHuntWeaponStance::Relaxed;
+	// 1인칭 총이 바로 등으로 가므로 조준이 덜 풀렸으면 바로 푼다. 천천히 풀면 총 없이 조준경 테두리·레티클만 남는다
+	AimAlpha = 0.f;
+	// 벽 앞 내린 자세는 총을 든 자세 기준이라 맨손 자세에 섞이지 않게 바로 없앤다
+	WallBlockAlpha = 0.f;
+	AttachFirstPersonWeapon();
+	AttachBodyWeapon();
+	UpdateWeaponVisibility();
+	LinkWeaponAnimLayers();
+}
+
 void AHuntCharacter::AdjustZero(const FInputActionValue& Value)
 {
-	if (EquippedWeapon)
+	if (EquippedWeapon && IsWeaponInHands())
 	{
 		EquippedWeapon->AdjustZero(FMath::RoundToInt(Value.Get<float>()));
 	}
@@ -1322,8 +1424,8 @@ void AHuntCharacter::StopSprint()
 void AHuntCharacter::StartFire()
 {
 	bFireHeld = true;
-	// 볼트 조작이 끝나기 전에는 다음 발을 쏘지 않는다
-	if (!EquippedWeapon || WeaponAction != EHuntWeaponAction::None)
+	// 볼트 조작이 끝나기 전이나 총을 넣은 동안에는 쏘지 않는다
+	if (!EquippedWeapon || WeaponAction != EHuntWeaponAction::None || IsWeaponHolstered())
 	{
 		return;
 	}
@@ -1356,6 +1458,11 @@ void AHuntCharacter::StopFire()
 
 void AHuntCharacter::StartAim()
 {
+	// 맨손이거나 넣기·꺼내기 중에 누른 조준은 없던 것으로 한다(끝난 뒤 다시 눌러야 조준)
+	if (!IsWeaponInHands())
+	{
+		return;
+	}
 	bAimHeld = true;
 	// 재장전 중 누른 조준은 무시한다(끝난 뒤 다시 눌러야 조준). 볼트 조작 중이면 끝난 뒤 FinishFireAction이 조준한다
 	if (WeaponAction != EHuntWeaponAction::Reloading && WeaponAction != EHuntWeaponAction::FireAction)
@@ -1366,13 +1473,17 @@ void AHuntCharacter::StartAim()
 
 void AHuntCharacter::StopAim()
 {
-	bAimHeld = false;
-	EnterReadyStance();
+	// 무시한 조준(StartAim)이나 넣으면서 푼 조준(ToggleHolster)의 버튼을 뗀 것이면 자세를 바꾸지 않는다
+	if (bAimHeld)
+	{
+		bAimHeld = false;
+		EnterReadyStance();
+	}
 }
 
 void AHuntCharacter::StartReload()
 {
-	if (!EquippedWeapon || WeaponAction == EHuntWeaponAction::Reloading || bBoltOpen)
+	if (!EquippedWeapon || WeaponAction == EHuntWeaponAction::Reloading || bBoltOpen || !IsWeaponInHands())
 	{
 		return;
 	}
@@ -1545,13 +1656,14 @@ float AHuntCharacter::PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims,
 		GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Anims.ThirdPerson, ThirdPersonActionSlot, ThirdPersonActionBlendInTime, ActionBlendTime, RateFor(Anims.ThirdPerson));
 	}
 	// shortcut: 렌즈 속 복제 총(LensWeapon)은 재생하지 않는다(재장전 중에는 조준하지 않음), 저배율 렌즈로 노리쇠가 보여 어색하면 같이 재생
-	const TPair<AHuntWeapon*, UAnimSequenceBase*> WeaponAnims[] = { { EquippedWeapon.Get(), Anims.Weapon.Get() }, { BodyWeapon.Get(), Anims.BodyWeapon.Get() } };
-	for (const TPair<AHuntWeapon*, UAnimSequenceBase*>& Pair : WeaponAnims)
+	const TPair<USkeletalMeshComponent*, UAnimSequenceBase*> WeaponAnims[] = { { EquippedWeapon->GetMesh(), Anims.Weapon }, { BodyWeapon->GetMesh(), Anims.BodyWeapon },
+		{ EquippedWeapon->GetSling(), Anims.Sling }, { BodyWeapon->GetSling(), Anims.BodySling } };
+	for (const TPair<USkeletalMeshComponent*, UAnimSequenceBase*>& Pair : WeaponAnims)
 	{
-		if (Pair.Key && Pair.Value)
+		if (Pair.Value)
 		{
-			Pair.Key->GetMesh()->PlayAnimation(Pair.Value, false);
-			Pair.Key->GetMesh()->SetPlayRate(RateFor(Pair.Value));
+			Pair.Key->PlayAnimation(Pair.Value, false);
+			Pair.Key->SetPlayRate(RateFor(Pair.Value));
 		}
 	}
 	return Duration;

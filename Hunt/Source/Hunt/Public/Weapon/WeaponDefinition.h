@@ -49,6 +49,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMesh> Mesh;
 
+	// 총에 늘 달려 있는 멜빵끈. 모양은 총몸의 넣기·꺼내기 끈 애님(ActionAnimSets)이 정한다. 비어 있으면 끈이 없다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<USkeletalMesh> SlingMesh;
+
 	// 필수 부품을 다는 순서. 하위 부착물이 필수 부품의 태그·소켓을 쓰므로 총몸부터, 선택 부착물보다 먼저 단다
 	static constexpr EHuntAttachmentSlot RequiredSlotOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
 

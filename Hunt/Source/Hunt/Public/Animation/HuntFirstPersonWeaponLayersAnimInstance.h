@@ -23,7 +23,7 @@ public:
 
 protected:
 	// 손잡이가 없을 때의 계열 그립 포즈. 자식 레이어 ABP 기본값에서 정한다
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FHuntGripPoses DefaultGripPoses;
 
 	// 지금 쓸 그립 포즈: 손잡이 부착물이 있으면 그 포즈, 없으면 DefaultGripPoses

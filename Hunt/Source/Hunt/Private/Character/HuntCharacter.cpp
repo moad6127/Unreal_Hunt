@@ -647,7 +647,8 @@ float AHuntCharacter::GetDirectionSpeedScale(float Angle) const
 
 	return Angle <= 90.f
 		? FMath::Lerp(1.f, StrafeSpeedScale, Angle / 90.f)
-		: FMath::Lerp(StrafeSpeedScale, BackwardSpeedScale, (Angle - 90.f) / 90.f);
+		// 뒤 대각선은 몸을 돌려 뒷걸음으로 가므로 옆보다 정뒤 속도에 가깝게 줄인다
+		: FMath::InterpEaseOut(StrafeSpeedScale, BackwardSpeedScale, (Angle - 90.f) / 90.f, 2.f);
 }
 
 float AHuntCharacter::GetBaseSpeed(float Angle) const

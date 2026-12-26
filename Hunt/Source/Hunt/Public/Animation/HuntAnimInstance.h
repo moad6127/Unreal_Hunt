@@ -7,39 +7,38 @@
 #include "HuntAnimInstance.generated.h"
 
 class AHuntCharacter;
+class AHuntWeapon;
 class UAnimSequence;
 class UAnimSequenceBase;
 class UCurveVector;
 class UAnimMontage;
+class UCharacterMovementComponent;
 
-// 발이 꼬인 채 멈출 때 재생하는 마지막 한 걸음 클립과 재생 구간(GASP 멈춤 애니메이션, 루트 모션)
+// 앞·뒤·옆으로 걷거나 조깅하다 키를 뗄 때 재생하는 멈춤 클립 묶음(걸음 하나). 뗀 순간의 걸음 위치마다 클립이 하나씩 있다(루트 모션)
 USTRUCT()
-struct FHuntStopClip
+struct FHuntGaitStop
 {
 	GENERATED_BODY()
 
+	// 한 바퀴를 고르게 나눈 뗀 시점 순서
 	UPROPERTY(EditDefaultsOnly)
-	TObjectPtr<UAnimSequenceBase> Anim;
+	TArray<TObjectPtr<UAnimSequenceBase>> Clips;
 
+	// 클립을 만든 이동 속도(cm/s)
 	UPROPERTY(EditDefaultsOnly)
-	bool bMovingLeft = true;
+	float Speed = 0.f;
 
-	// 사격 자세(조준·준비)로 착지하는 클립. 아니면 대기 자세로 착지한다
+	// 그 속도에서 걸음 한 바퀴(초)
 	UPROPERTY(EditDefaultsOnly)
-	bool bAimStance = false;
+	float CycleTime = 0.f;
 
+	// 첫 클립의 뗀 시점(걸음 위치 0~1, Foot_L 마커 = 0)
 	UPROPERTY(EditDefaultsOnly)
-	float StartTime = 0.f;
+	float FirstPhase = 0.f;
 
+	// 클립이 가는 방향(몸 기준 도, 0 = 앞, 180 = 뒤, 90 = 오른쪽, -90 = 왼쪽)
 	UPROPERTY(EditDefaultsOnly)
-	float EndTime = 0.f;
-
-	// 시작 프레임의 발 위치(컴포넌트 공간). 지금 자세와 가장 비슷한 클립을 고르는 데 쓴다
-	UPROPERTY(EditDefaultsOnly)
-	FVector2D FootL = FVector2D::ZeroVector;
-
-	UPROPERTY(EditDefaultsOnly)
-	FVector2D FootR = FVector2D::ZeroVector;
+	float MoveDirection = 0.f;
 };
 
 /**
@@ -89,7 +88,6 @@ protected:
 	bool bIsCrouched = false;
 
 	// 착지 후 지난 시간(초). ABP가 착지 회복 애디티브(MM_Rifle_Jump_RecoveryAdditive)를 이 시간으로 재생한다. 처음엔 클립 끝 너머라 효과 없음
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float LandRecoveryTime = 10.f;
 
 	// 뒤쪽 반구로 이동 중이면 true. 앞/뒤 이동 블렌드스페이스를 고른다(옆걸음 애니메이션이 앞뒤로 엉덩이 방향이 달라서)
@@ -148,7 +146,6 @@ protected:
 	float RootYawOffset = 0.f;
 
 	// 루트를 돌린 만큼 상체를 되돌려 총이 시선을 향하게 한다. 에임 오프셋 Yaw(X)에 넣는다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "TurnInPlace")
 	float AimYaw = 0.f;
 
 	// 0 = 회전 안 함, 1 = 왼쪽, 2 = 오른쪽. ABP TurnInPlace 상태 머신의 전환 규칙이 쓴다
@@ -157,7 +154,6 @@ protected:
 
 	// 회전 애니메이션 재생 시간. ABP의 Sequence Evaluator(Explicit Time)에 넣는다
 	// Sequence Player는 같은 방향으로 연달아 돌 때 처음부터 다시 재생되지 않아서 시간을 직접 준다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "TurnInPlace")
 	float TurnTime = 0.f;
 
 	// 대기 자세 회전(ALS_N_TurnIP_L90/R90) 재생 시간 = TurnTime × RelaxedTurnPlayRate. ABP ALS 회전 Sequence Evaluator(Explicit Time)에 넣는다
@@ -232,7 +228,7 @@ protected:
 	float LeftHandGripAlpha = 0.f;
 
 	// 손잡이를 쥔 손 모양(손잡이 DA의 HandPose). 총 레이어(HandPoses)가 복사해 손가락 뼈만 이 포즈로 덮는다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> LeftHandGripPose;
 
 	// 손잡이를 쥔 왼손 방향(컴포넌트 공간) = 손잡이 Socket_LeftHand 회전
@@ -290,13 +286,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
 	TObjectPtr<UAnimSequence> LegTransitionAnim;
 
-	// 옆으로 가다 발이 꼬인 채 멈출 때 재생할 클립. 캡슐은 클립의 루트 모션이 움직인다
+	// 앞·뒤·옆 걷기·조깅 멈춤. 캡슐은 클립의 루트 모션이 움직인다
 	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
-	TArray<FHuntStopClip> CrossedStopClips;
-
-	// Jog로 옆으로 가다 입력을 놓을 때 재생할 멈춤 클립(GASP Run 멈춤). 캡슐은 클립의 루트 모션이 움직인다
-	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
-	TArray<FHuntStopClip> JogStopClips;
+	TArray<FHuntGaitStop> GaitStops;
 
 private:
 	// 조깅 샘플(ALS 달리기) 속도. 모든 방향이 같고, 옆·뒤의 최고 속도이기도 하다
@@ -312,14 +304,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AHuntCharacter> Character;
 
-	// 속도·이동 방향
+	// ---- 속도·이동 방향·걸음 ----
 	void UpdateVelocity();
 	// 착지한 프레임에 LandRecoveryTime을 0으로 되돌린다
 	void UpdateLandRecovery(float DeltaSeconds);
 	// 이동 중인지(멈춤 상태로 갈지)·웅크렸는지·공중인지
-	void UpdateShouldMove();
-	// 멈출 때 발이 꼬였으면 마지막 한 걸음 클립을 재생하고, 클립 재생 중인지(bCrossedStopActive)와 Stop 진입 때 발 처리를 건너뛸지(bSkipStopFeet) 정한다
-	void UpdateCrossedStop(bool bHasMovementInput, bool bWantsMove);
+	void UpdateShouldMove(float DeltaSeconds);
 	// 가속 방향으로 몸 기울이기
 	void UpdateLean(float DeltaSeconds);
 	void UpdateFoldedDirections(float DeltaSeconds);
@@ -329,42 +319,65 @@ private:
 	void UpdateMovingBackward(float DeltaSeconds);
 	// 이동 방향 구역(앞·옆·뒤)으로 원하는 골반 방향(bHipsBackwardTarget)을 정한다
 	void UpdateHipsBackwardTarget(float AbsDirection);
-	// 발 위치(컴포넌트 공간). 0 = 왼발, 1 = 오른발
-	FVector GetFootLocal(int32 Side) const;
-	// 캐릭터 기준 옆으로 왼발이 오른발보다 왼쪽에 있는 거리(cm). 음수면 다리가 교차했다
-	float GetFeetSideGap() const;
-	void UpdateSprintBlend(float DeltaSeconds);
-	// 조준·벽 앞·대기 자세 가중치
-	void UpdateStanceAlphas();
-	void UpdateLeftHandIK();
-	void UpdateRightHandIK();
-	// SprintAlpha의 감속 전 진행도(0~1, 일정 속도로 변함)
-	float SprintBlend = 0.f;
-	// 대기 자세 팔이 실제로 섞인 정도. ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다. UpdateStanceAlphas가 정한다
-	float RelaxedArmsAlpha = 0.f;
-	// 총 동작 슬롯(재장전 등) 몽타주가 섞인 정도. 손 IK를 이만큼 끈다
-	float ActionMontageWeight = 0.f;
-	void UpdateAimPitch();
+	// 다리 블렌드스페이스가 지금 보여 주는 이동 방향(몸 기준 도). Direction을 조금 늦게 따라간다
+	float GetLegDirection() const { return bMovingBackward ? BackwardDirection : ForwardDirection; }
 
-	void UpdateTurnInPlace(float DeltaSeconds);
-	void UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn);
-	// 이동 중 몸 Yaw 목표(ALS YawOffset): 대기 자세에서만, RelaxedAlpha만큼
-	float GetMoveYawOffset() const;
-	void AdvanceTurnTimers(float DeltaSeconds);
-	void ApplyTurnYawCurve();
-	// 회전 마무리 시간이 지났거나 회전이 너무 오래 이어지면 끝낸다
-	void UpdateTurnRecovery(float DeltaSeconds);
-	void TryStartTurn(bool bCanTurn);
-	void EndTurn();
+	// 캐릭터 정면 기준 실제 이동 방향(-180~180). Direction은 여기서 몸이 돌아간 만큼(RootYawOffset)을 뺀 값
+	float VelocityDirection = 0.f;
+	// 몸 기준 이동 방향(-180~180). ForwardDirection·BackwardDirection과 멈춤 클립 선택에 쓴다
+	float Direction = 0.f;
+	// 지난 프레임 속도. 가속(기울기) 계산과 멈춤 클립 선택에 쓴다
+	FVector PrevVelocity = FVector::ZeroVector;
+	// 뒤 블렌드스페이스 방향을 정뒤 = 0으로 둔 보간 값(-90~90) / 지난 프레임 움직이고 있었는지(출발할 때 보간 없이 맞추려고)
+	float BackwardDirectionOffset = 0.f;
+	bool bWasMovingForDirection = false;
+	// 원하는 골반 방향(true = 뒷걸음 블렌드스페이스) / 마지막으로 골반 방향을 바꾼 뒤 지난 시간 / 전환을 기다린 시간
+	bool bHipsBackwardTarget = false;
+	float TimeSinceHipsSwitch = 0.f;
+	float HipsSwitchWaitTime = 0.f;
 
+	// ---- 멈춤 클립(GaitStops) ----
+	// 키를 뗀 프레임에 맞는 멈춤 클립이 있으면 재생하고, 클립 재생 중인지(bGaitStopActive)와 Stop 진입 때 발 처리를 건너뛸지(bSkipStopFeet) 정한다
+	void UpdateGaitStop(bool bHasMovementInput, bool bWantsMove, float DeltaSeconds);
+	// 앞·뒤·옆으로 가다 키를 뗀 프레임에, 지금 걸음 위치 바로 다음 시점의 멈춤 클립을 재생한다
+	bool TryPlayGaitStop(float DeltaSeconds);
+	bool PlayGaitStopClip(const FHuntGaitStop& Stop, float Speed, float DeltaSeconds);
+	// 멈추는 동안 시선(액터)을 돌려도 루트 모션이 처음 가던 방향으로 가게 돌린다
+	FTransform OrientGaitStopRootMotion(const FTransform& LocalRootMotion, UCharacterMovementComponent* Movement, float DeltaSeconds);
+	// 이동 입력·점프·웅크리기가 들어오거나, 막히거나, 다 선 뒤 다른 자세로 가야 하면 재생 중인 멈춤 클립을 바로 끊는다
+	void InterruptGaitStop();
+	// 멈춤 클립이 화면에 남아 있는지(블렌드 아웃 중 포함). bGaitStopActive는 블렌드 아웃 전까지만 true
+	bool IsGaitStopPlaying() const;
+	// 멈추는 중에 벽 등에 막혔는지
+	bool IsGaitStopBlocked() const;
+	// 몸이 다 섰는데 제자리 회전이나 사격 자세로 넘어가야 하는지
+	bool ShouldLeaveSettledGaitStop() const;
+	// 골반 앞↔뒤 전환이 끝났는지. 넘어오는 중에 멈춤 클립을 틀면 골반이 뒤집힌다
+	bool AreHipsSettled() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> GaitStopMontage;
+	// 클립의 끝 위치(블렌드 아웃 시작) / 클립 재생 중 / 클립 뒤 Stop 진입에서 발 처리를 건너뛴다
+	float GaitStopEndTime = 0.f;
+	bool bGaitStopActive = false;
+	bool bSkipStopFeet = false;
+	// 클립 루트 모션을 월드로 돌리는 각(몸이 향한 쪽) / 클립대로면 지금 있을 자리(월드) / 이동 입력을 이어서 준 시간(초, 떼면 0)
+	float GaitStopWorldYaw = 0.f;
+	FVector GaitStopLocation = FVector::ZeroVector;
+	float MoveInputTime = 0.f;
+
+	// ---- 서 있는 다리·발 고정 ----
+	// 대기가 아니라서(준비·조준) 사격 자세로 서야 하는지
+	bool WantsShootingLegs() const;
 	// 서 있는 하체 자세(ALS 기본 ↔ Lyra 사격) 전환 진행도
 	void UpdateLegStance(float DeltaSeconds);
 	// ABP Stop의 Plant 포즈 평가 시간(이동 방향별 ALS Plant 시간)
 	void UpdatePlantTimes();
-	// 이동 입력이 들어오거나 점프·웅크리면 재생 중인 마지막 한 걸음 클립을 바로 끊는다
-	void InterruptCrossedStop();
 	void UpdateFootLock(float DeltaSeconds);
 	void UpdateFootLockSide(int32 Side, bool bStanding, float DeltaSeconds);
+	void RequestStopFoot(int32 Side, bool bPlant);
+	// 발 위치(컴포넌트 공간). 0 = 왼발, 1 = 오른발
+	FVector GetFootLocal(int32 Side) const;
 
 	// 발 하나의 고정 상태. 0 = 왼발, 1 = 오른발
 	struct FFootLock
@@ -377,35 +390,37 @@ private:
 		FVector LockedWorld = FVector::ZeroVector;
 	};
 	FFootLock Feet[2];
-	void RequestStopFoot(int32 Side, bool bPlant);
-	bool TryPlayCrossedStop();
-	bool TryPlayJogStop();
-	// 표에서 지금 이동 방향·자세·발 위치에 맞는 클립을 골라 재생한다. ClipFootSpeed = 클립 시작 시 디딘 발의 몸 기준 속도(cm/s)
-	bool TryPlayStopClip(const TArray<FHuntStopClip>& Clips, float PlayRate, float ClipFootSpeed);
-	const FHuntStopClip* FindStopClip(const TArray<FHuntStopClip>& Clips, const FVector2D& FootL, const FVector2D& FootR) const;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimMontage> CrossedStopMontage;
-	// 클립의 끝 위치(블렌드 아웃 시작) / 클립 재생 중 / 클립 뒤 Stop 진입에서 발 처리를 건너뛴다
-	float CrossedStopEndTime = 0.f;
-	bool bCrossedStopActive = false;
-	bool bSkipStopFeet = false;
+	// ---- 상체 자세·손 IK ----
+	void UpdateSprintBlend(float DeltaSeconds);
+	// 조준·벽 앞·대기 자세 가중치
+	void UpdateStanceAlphas();
+	void UpdateAimPitch();
+	// 이 메시의 손에 들고 있는 총. 넣었거나 다른 메시에 붙어 있으면 없음
+	const AHuntWeapon* GetWeaponInHand() const;
+	void UpdateLeftHandIK();
+	void UpdateRightHandIK();
+
+	// SprintAlpha의 감속 전 진행도(0~1, 일정 속도로 변함)
+	float SprintBlend = 0.f;
+	// 대기 자세 팔이 실제로 섞인 정도. ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다. UpdateStanceAlphas가 정한다
+	float RelaxedArmsAlpha = 0.f;
+	// 총 동작 슬롯(재장전 등) 몽타주가 섞인 정도. 손 IK를 이만큼 끈다
+	float ActionMontageWeight = 0.f;
+
+	// ---- 제자리 회전 ----
+	void UpdateTurnInPlace(float DeltaSeconds);
+	void UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn);
+	// 이동 중 몸 Yaw 목표(ALS YawOffset): 대기 자세에서만, RelaxedAlpha만큼
+	float GetMoveYawOffset() const;
+	void AdvanceTurnTimers(float DeltaSeconds);
+	void ApplyTurnYawCurve();
+	// 회전 마무리 시간이 지났거나 회전이 너무 오래 이어지면 끝낸다
+	void UpdateTurnRecovery(float DeltaSeconds);
+	void TryStartTurn(bool bCanTurn);
+	void EndTurn();
 
 	float PrevActorYaw = 0.f;
-	// 가속(기울기) 계산용 지난 프레임 속도
-	FVector PrevVelocity = FVector::ZeroVector;
-	// 골반 방향 전환을 기다린 시간
-	float HipsSwitchWaitTime = 0.f;
-	// 뒤 블렌드스페이스 방향을 정뒤 = 0으로 둔 보간 값(-90~90) / 지난 프레임 움직이고 있었는지(출발할 때 보간 없이 맞추려고)
-	float BackwardDirectionOffset = 0.f;
-	bool bWasMovingForDirection = false;
-	// 원하는 골반 방향(true = 뒷걸음 블렌드스페이스) / 마지막으로 골반 방향을 바꾼 뒤 지난 시간
-	bool bHipsBackwardTarget = false;
-	float TimeSinceHipsSwitch = 0.f;
-	// 캐릭터 정면 기준 실제 이동 방향(-180~180). Direction은 여기서 몸이 돌아간 만큼(RootYawOffset)을 뺀 값
-	float VelocityDirection = 0.f;
-	// 몸 기준 이동 방향(-180~180). ForwardDirection·BackwardDirection과 멈춤 클립 선택에 쓴다
-	float Direction = 0.f;
 	// 회전 애니메이션의 RemainingTurnYaw(가중치로 나눈 값) 직전 프레임 값
 	float PrevTurnYawCurve = 0.f;
 	bool bTurnCurveActive = false;

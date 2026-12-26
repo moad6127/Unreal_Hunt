@@ -34,7 +34,7 @@ void UHuntAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateVelocity();
 	UpdateLandRecovery(DeltaSeconds);
-	UpdateShouldMove();
+	UpdateShouldMove(DeltaSeconds);
 	UpdateLean(DeltaSeconds);
 	UpdateFoldedDirections(DeltaSeconds);
 	UpdateGaitBlend();
@@ -61,67 +61,103 @@ FVector UHuntAnimInstance::GetFootLocal(int32 Side) const
 	return GetOwningComponent()->GetBoneLocation(FootBones[Side], EBoneSpaces::ComponentSpace);
 }
 
-bool UHuntAnimInstance::TryPlayCrossedStop()
+bool UHuntAnimInstance::TryPlayGaitStop(float DeltaSeconds)
 {
-	// 옆걸음으로 멈출 때 두 발이 꼬여 있을 때만. 클립의 시작 속도(186)를 멈춤 진입 속도(약 150)에 맞춘다
-	// 조준 걷기(110)는 클립의 루트 모션보다 느려서 키를 뗀 뒤 오히려 빨라지고 멀리 밀린다. 조준 중에는 쓰지 않는다
-	return Character->GetAimBlend() <= 0.f && GetFeetSideGap() < 0.f && TryPlayStopClip(CrossedStopClips, 0.8f, 186.f);
-}
+	// 다리가 몸 기준 앞·뒤·옆 걸음에서 이 각도(도) 안일 때만. 대각선으로 갈 때는 몸이 돌아(RootYawOffset) 앞걸음·뒷걸음이 되므로 앞·뒤 클립을 쓴다
+	constexpr float MaxSideLegAngle = 15.f;
+	// 뒤 대각선 걷기는 몸이 덜 돌아 다리가 원래 12도쯤 비스듬하다. 그만큼 앞·뒤는 넓게 잡는다
+	constexpr float MaxForwardLegAngle = 25.f;
+	// 실제 이동 방향은 이만큼(도)까지 달라도 된다. 대각선에서 두 키를 조금 차이 나게 떼면 방향이 먼저 돌고 다리는 아직 원래 걸음이다
+	constexpr float MaxMoveAngle = 40.f;
+	// 클립 속도와의 비율 범위. 이보다 느리면 걸음도 재생 속도 대신 보폭이 바뀌고(UpdateGaitBlend), 빠르면 질주에서 줄어드는 중이다
+	static const FVector2D SpeedRange(0.85f, 1.05f);
+	// 뒤 대각선은 같은 뒷걸음을 정뒤보다 빠르게 걷고, 뒤 키를 먼저 떼면 1.5배까지 빨라진다. 뒤로는 질주가 없어 넓혀도 된다
+	constexpr float MaxBackwardSpeedRatio = 1.5f;
 
-bool UHuntAnimInstance::TryPlayJogStop()
-{
-	// 걷기 멈춤과 같은 조건: 입력을 놓은 뒤 두 발이 꼬였을 때만. 걷기 최고 속도(165)보다 확실히 빠를 때만 Jog로 본다
-	// 몸이 뒤를 향한 옆걸음은 클립(LR·RL)과 골반 방향이 달라 제외한다
-	constexpr float MinJogStopSpeed = 200.f;
-	if (GroundSpeed <= MinJogStopSpeed || bMovingBackward || GetFeetSideGap() >= 0.f)
+	// 클립은 두 발을 나란히 두고 끝난다. 준비·조준은 사격 자세로 서야 하므로 쓰지 않는다
+	if (ShootingLegsAlpha > 0.f || !Character->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return false;
 	}
-	// 클립의 시작 속도(350)를 지금 속도에 맞춘다
-	return TryPlayStopClip(JogStopClips, FMath::Clamp(GroundSpeed / 350.f, 0.6f, 1.f), 350.f);
-}
-
-const FHuntStopClip* UHuntAnimInstance::FindStopClip(const TArray<FHuntStopClip>& Clips, const FVector2D& FootL, const FVector2D& FootR) const
-{
-	// 이동 방향·자세가 같은 클립 중 시작 발 위치가 지금 발과 가장 가까운 것
-	const FHuntStopClip* Best = nullptr;
-	double BestScore = TNumericLimits<double>::Max();
-	const bool bAimStance = ShootingLegsAlpha >= 0.5f;
-	for (const FHuntStopClip& Clip : Clips)
+	// 키를 뗀 프레임에는 이미 한 번 제동됐으므로 지난 프레임 속도를 쓴다
+	const float Speed = PrevVelocity.Size2D();
+	for (const FHuntGaitStop& Stop : GaitStops)
 	{
-		const double Score = FVector2D::DistSquared(Clip.FootL, FootL) + FVector2D::DistSquared(Clip.FootR, FootR);
-		if (Clip.Anim && Clip.bMovingLeft == (Direction < 0.f) && Clip.bAimStance == bAimStance && Score < BestScore)
+		const float StopAngle = FMath::Abs(Stop.MoveDirection);
+		const bool bBackwardStop = StopAngle > 90.f;
+		const float MaxLegAngle = StopAngle == 90.f ? MaxSideLegAngle : MaxForwardLegAngle;
+		const float MaxSpeedRatio = bBackwardStop ? MaxBackwardSpeedRatio : SpeedRange.Y;
+		const float LegAngle = FMath::Abs(FRotator::NormalizeAxis(GetLegDirection() - Stop.MoveDirection));
+		const float MoveAngle = FMath::Abs(FRotator::NormalizeAxis(Direction - Stop.MoveDirection));
+		// 골반이 뒤를 향한 옆걸음(LB·RB)은 다리 모양이 옆 클립(LF·RF)과 달라 뒤 클립만 쓴다
+		if (bMovingBackward == bBackwardStop && LegAngle <= MaxLegAngle && MoveAngle <= MaxMoveAngle && Speed >= Stop.Speed * SpeedRange.X && Speed <= Stop.Speed * MaxSpeedRatio)
 		{
-			Best = &Clip;
-			BestScore = Score;
+			return PlayGaitStopClip(Stop, Speed, DeltaSeconds);
 		}
 	}
-	return Best;
+	return false;
 }
 
-bool UHuntAnimInstance::TryPlayStopClip(const TArray<FHuntStopClip>& Clips, float PlayRate, float ClipFootSpeed)
+bool UHuntAnimInstance::PlayGaitStopClip(const FHuntGaitStop& Stop, float Speed, float DeltaSeconds)
 {
-	if (FMath::Abs(FMath::Abs(Direction) - 90.f) > 45.f || !Character->GetCharacterMovement()->IsMovingOnGround())
+	// 클립에서 키를 떼는 시각(초). 그 앞에는 원래 걸음이 들어 있다(make_tracks.py의 PRE)
+	constexpr float ReleaseTime = 0.2f;
+	// 클립 시작은 지금 걸음과 거의 같은 자세라 짧게 섞고, 끝은 대기 자세로 길게 섞는다
+	constexpr float BlendInTime = 0.1f;
+	constexpr float BlendOutTime = 0.3f;
+	// 이보다 빨리 재생하면 서두르는 것처럼 보인다
+	constexpr float MaxPlayRate = 1.25f;
+
+	const FMarkerSyncAnimPosition Step = GetSyncGroupPosition(TEXT("Locomotion"));
+	if (!Step.IsValid() || Stop.Clips.IsEmpty())
 	{
 		return false;
 	}
-	const FVector FootLocalL = GetFootLocal(0);
-	const FVector FootLocalR = GetFootLocal(1);
-	const FVector2D FootL(FootLocalL);
-	const FVector2D FootR(FootLocalR);
-	const FHuntStopClip* Best = FindStopClip(Clips, FootL, FootR);
-	if (!Best)
+	// 걸음 위치는 지난 프레임 값이라 한 프레임을 더한다
+	const float PlayRate = FMath::Min(Speed / Stop.Speed, MaxPlayRate);
+	const float Phase = (Step.PreviousMarkerName == TEXT("Foot_R") ? 0.5f : 0.f) + Step.PositionBetweenMarkers * 0.5f + DeltaSeconds * PlayRate / Stop.CycleTime;
+	// 바로 다음 시점의 클립을 고르고, 거기까지 모자란 만큼은 그 클립의 뗌 이전 걸음부터 재생해 자세를 잇는다
+	const float Slot = FMath::Frac(Phase - Stop.FirstPhase) * Stop.Clips.Num();
+	const int32 Index = FMath::CeilToInt32(Slot);
+	const float Wait = (Index - Slot) / Stop.Clips.Num() * Stop.CycleTime;
+	UAnimSequenceBase* Clip = Stop.Clips[Index % Stop.Clips.Num()];
+	if (!Clip)
 	{
 		return false;
 	}
-	// 디딘 발이 클립과 같은 자리에서 시작하도록 시작 시간을 맞춘다. 디딘 발은 몸 기준 이동 반대쪽으로 ClipFootSpeed로 움직인다. 블렌드 아웃 시작 시간은 실제 시간 기준이라 재생 속도로 나눈다
-	const bool bLeftDown = FootLocalL.Z <= FootLocalR.Z;
-	const double ClipX = bLeftDown ? Best->FootL.X : Best->FootR.X;
-	const double GameX = bLeftDown ? FootL.X : FootR.X;
-	const float StartOffset = FMath::Clamp(static_cast<float>((Best->bMovingLeft ? ClipX - GameX : GameX - ClipX) / ClipFootSpeed), -0.12f, 0.12f);
-	CrossedStopMontage = PlaySlotAnimationAsDynamicMontage(Best->Anim, TEXT("DefaultSlot"), 0.15f, 0.25f, PlayRate, 1, (Best->Anim->GetPlayLength() - Best->EndTime) / PlayRate, Best->StartTime + StartOffset);
-	CrossedStopEndTime = Best->EndTime;
-	return CrossedStopMontage != nullptr;
+	GaitStopEndTime = Clip->GetPlayLength() - BlendOutTime;
+	GaitStopMontage = PlaySlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), BlendInTime, BlendOutTime, PlayRate, 1, BlendOutTime / PlayRate, ReleaseTime - Wait);
+	// 디딘 발이 밀리지 않게 몸(루트)이 향한 쪽을 기준으로 간다. 메시는 Y축이 앞이라 90도를 뺀다
+	GaitStopWorldYaw = Character->GetActorRotation().Yaw + RootYawOffset - 90.f;
+	GaitStopLocation = Character->GetActorLocation();
+	Character->GetCharacterMovement()->ProcessRootMotionPreConvertToWorld.BindUObject(this, &UHuntAnimInstance::OrientGaitStopRootMotion);
+	return GaitStopMontage != nullptr;
+}
+
+FTransform UHuntAnimInstance::OrientGaitStopRootMotion(const FTransform& LocalRootMotion, UCharacterMovementComponent* Movement, float DeltaSeconds)
+{
+	// 이번 프레임에 끊은 클립도 이미 뽑힌 루트 모션이 한 번 더 온다. 돌리지 않으면 남은 속도가 시선 쪽으로 튄다
+	if (!IsGaitStopPlaying())
+	{
+		return LocalRootMotion;
+	}
+	const FVector Move = LocalRootMotion.GetTranslation();
+	FTransform Oriented = LocalRootMotion;
+	GaitStopLocation += FRotator(0.f, GaitStopWorldYaw, 0.f).RotateVector(Move);
+	Oriented.SetTranslation(FRotator(0.f, GaitStopWorldYaw - GetOwningComponent()->GetComponentRotation().Yaw, 0.f).RotateVector(Move));
+	return Oriented;
+}
+
+bool UHuntAnimInstance::IsGaitStopPlaying() const
+{
+	return GaitStopMontage && GetInstanceForMontage(GaitStopMontage);
+}
+
+bool UHuntAnimInstance::AreHipsSettled() const
+{
+	// ABP Gait 앞↔뒤 전환 블렌드 시간(초)
+	constexpr float HipsBlendTime = 0.5f;
+	return bHipsBackwardTarget == bMovingBackward && TimeSinceHipsSwitch >= HipsBlendTime;
 }
 
 void UHuntAnimInstance::RequestStopFoot(int32 Side, bool bPlant)
@@ -146,6 +182,11 @@ void UHuntAnimInstance::AnimNotify_HuntStopLockR() { RequestStopFoot(1, false); 
 void UHuntAnimInstance::AnimNotify_HuntStopPlantL() { RequestStopFoot(0, true); }
 void UHuntAnimInstance::AnimNotify_HuntStopPlantR() { RequestStopFoot(1, true); }
 
+bool UHuntAnimInstance::WantsShootingLegs() const
+{
+	return Character->GetRelaxedBlend() < 0.5f;
+}
+
 void UHuntAnimInstance::UpdateLegStance(float DeltaSeconds)
 {
 	// 서 있는 하체가 두 자세 사이를 바꾸는 시간(초) = 전환 애니메이션 재생 시간
@@ -153,10 +194,10 @@ void UHuntAnimInstance::UpdateLegStance(float DeltaSeconds)
 
 	// 서 있는 자세: 대기가 아니면(준비·조준) Lyra 사격 자세(왼발 앞), 대기면 ALS 기본자세(두 발 나란히)
 	// ABP Idle 하체는 전환 애니메이션(LegTransitionAnim)을 ShootingLegsTime으로 평가한다. 발 옮기기도 애니메이션에 들어 있다
-	// 마지막 한 걸음 클립이 블렌드 아웃까지 끝날 때는 클립을 고를 때의 자세로 착지한다. 그동안 자세가 바뀌면 전환 애니메이션이 클립에 가려져 발이 끌려간다
-	if (!CrossedStopMontage || !GetInstanceForMontage(CrossedStopMontage))
+	// 멈춤 클립이 블렌드 아웃까지 끝날 때는 클립을 고를 때의 자세로 착지한다. 그동안 자세가 바뀌면 전환 애니메이션이 클립에 가려져 발이 끌려간다
+	if (!IsGaitStopPlaying())
 	{
-		ShootingLegsAlpha = FMath::FInterpConstantTo(ShootingLegsAlpha, Character->GetRelaxedBlend() < 0.5f ? 1.f : 0.f, DeltaSeconds, 1.f / LegStanceBlendTime);
+		ShootingLegsAlpha = FMath::FInterpConstantTo(ShootingLegsAlpha, WantsShootingLegs() ? 1.f : 0.f, DeltaSeconds, 1.f / LegStanceBlendTime);
 	}
 	ShootingLegsTime = LegTransitionAnim ? ShootingLegsAlpha * LegTransitionAnim->GetPlayLength() : 0.f;
 }
@@ -166,36 +207,63 @@ void UHuntAnimInstance::UpdatePlantTimes()
 	// ALS Plant 시간(초, 걷기 사이클 1.133초): {정면, 왼쪽, 오른쪽}. 뒷걸음과 앞걸음이 따로 있고, 사이 방향은 보간한다
 	static const float PlantSecondsL[2][3] = {{0.133f, 0.2f, 0.233f}, {0.133f, 0.133f, 0.233f}};
 	static const float PlantSecondsR[2][3] = {{0.7f, 0.8f, 0.766f}, {0.7f, 0.8f, 0.7f}};
-	const float PlantDirection = bMovingBackward ? BackwardDirection : ForwardDirection;
-	const float SideAlpha = FMath::Clamp((bMovingBackward ? 180.f - FMath::Abs(PlantDirection) : FMath::Abs(PlantDirection)) / 90.f, 0.f, 1.f);
+	const float LegDirection = GetLegDirection();
+	const float SideAlpha = FMath::Clamp((bMovingBackward ? 180.f - FMath::Abs(LegDirection) : FMath::Abs(LegDirection)) / 90.f, 0.f, 1.f);
 	const int32 PlantRow = bMovingBackward ? 1 : 0;
-	const int32 PlantSide = PlantDirection < 0.f ? 1 : 2;
+	const int32 PlantSide = LegDirection < 0.f ? 1 : 2;
 	PlantTimeL = FMath::Lerp(PlantSecondsL[PlantRow][0], PlantSecondsL[PlantRow][PlantSide], SideAlpha) / 1.133f;
 	PlantTimeR = FMath::Lerp(PlantSecondsR[PlantRow][0], PlantSecondsR[PlantRow][PlantSide], SideAlpha) / 1.133f;
 }
 
-void UHuntAnimInstance::InterruptCrossedStop()
+bool UHuntAnimInstance::IsGaitStopBlocked() const
 {
-	// 슬롯 몽타주가 점프·웅크리기를 덮으므로 끊는다
+	// 클립대로 갔어야 할 자리에서 이만큼(cm) 벗어나면 막힌 것으로 본다. 루트 모션 중에는 막혀도 속도가 줄지 않아 위치로 안다
+	constexpr double MaxLocationError = 5.0;
+	return bGaitStopActive && FVector::Dist2D(Character->GetActorLocation(), GaitStopLocation) > MaxLocationError;
+}
+
+bool UHuntAnimInstance::ShouldLeaveSettledGaitStop() const
+{
+	// 이 속도(cm/s) 아래면 두 발을 다 딛고 몸도 거의 섰다. 그 뒤 클립에는 숨 고르듯 가라앉는 움직임만 남는다
+	constexpr float SettledSpeed = 5.f;
+	const bool bWantsTurn = FMath::Abs(RootYawOffset) > TurnStartAngle;
+	return bGaitStopActive && GroundSpeed < SettledSpeed && (bWantsTurn || WantsShootingLegs());
+}
+
+void UHuntAnimInstance::InterruptGaitStop()
+{
+	// 슬롯 몽타주가 점프·웅크리기·제자리 회전·사격 자세를 덮으므로 끊는다
 	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-	if (!Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling() || Character->bIsCrouched)
+	const bool bNewMove = !Movement->GetCurrentAcceleration().IsNearlyZero() || Movement->IsFalling() || Character->bIsCrouched;
+	const bool bBlocked = IsGaitStopBlocked();
+	if (bNewMove || bBlocked || ShouldLeaveSettledGaitStop())
 	{
-		Montage_Stop(0.2f, CrossedStopMontage);
+		// 섞여 나가는 동안 루트 모션이 남으면 다시 움직이는 게 그만큼 늦는다. 바로 꺼서 지금 속도에서 이동 입력을 받게 한다
+		if (FAnimMontageInstance* Instance = GetActiveInstanceForMontage(GaitStopMontage))
+		{
+			Instance->PushDisableRootMotion();
+		}
+		Montage_Stop(0.2f, GaitStopMontage);
+	}
+	if (bBlocked)
+	{
+		// 발을 딛기 전에 끊겼으므로 끝까지 재생했을 때의 발 처리(UpdateGaitStop)를 하지 않고 보통 멈춤으로 넘긴다
+		bGaitStopActive = false;
 	}
 }
 
 void UHuntAnimInstance::UpdateFootLock(float DeltaSeconds)
 {
 	// 제자리 회전 중이나 하체 전환 중에는 애니메이션이 발을 옮기므로 고정하지 않는다
-	// 마지막 한 걸음 클립 중에도 애니메이션이 발과 몸을 옮긴다. 이번 프레임에 끊은 클립도 아직 섞여 있으므로 재생 중이었던 것으로 본다
+	// 멈춤 클립 중에도 애니메이션이 발과 몸을 옮긴다. 이번 프레임에 끊은 클립도 아직 섞여 있으므로 재생 중이었던 것으로 본다
 	const bool bLegTransition = ShootingLegsAlpha > 0.f && ShootingLegsAlpha < 1.f;
-	const bool bCrossedStop = CrossedStopMontage && Montage_IsActive(CrossedStopMontage);
-	if (bCrossedStop)
+	const bool bGaitStop = GaitStopMontage && Montage_IsActive(GaitStopMontage);
+	if (bGaitStop)
 	{
-		InterruptCrossedStop();
+		InterruptGaitStop();
 	}
 	// 웅크린 발은 서 있는 발 높이(StandingFootZ)와 달라 고정하지 않는다
-	const bool bStanding = !bShouldMove && !bIsFalling && !bIsCrouched && TurnDirection == 0 && !bLegTransition && !bCrossedStop;
+	const bool bStanding = !bShouldMove && !bIsFalling && !bIsCrouched && TurnDirection == 0 && !bLegTransition && !bGaitStop;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		UpdateFootLockSide(Side, bStanding, DeltaSeconds);
@@ -278,7 +346,7 @@ void UHuntAnimInstance::UpdateLandRecovery(float DeltaSeconds)
 	LandRecoveryTime = bLanded ? 0.f : LandRecoveryTime + DeltaSeconds;
 }
 
-void UHuntAnimInstance::UpdateShouldMove()
+void UHuntAnimInstance::UpdateShouldMove(float DeltaSeconds)
 {
 	// 키를 떼고 이 속도(cm/s) 아래가 되면 ABP Stop 상태로 간다(ALS ShouldMove 값 150)
 	constexpr float StopBrakeSpeed = 150.f;
@@ -289,24 +357,38 @@ void UHuntAnimInstance::UpdateShouldMove()
 		|| !Character->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
 	const bool bWantsMove = GroundSpeed > 3.f && (bHasMovementInput || GroundSpeed > StopBrakeSpeed);
 	bIsCrouched = Character->bIsCrouched;
-	UpdateCrossedStop(bHasMovementInput, bWantsMove);
+	UpdateGaitStop(bHasMovementInput, bWantsMove, DeltaSeconds);
 	// 클립 중에는 ABP를 Move에 둔다. 클립이 섞여 들어오는 동안 아래 포즈가 Plant·Idle로 바뀌면 발이 밀리고 흔들린다
-	bShouldMove = bWantsMove || bCrossedStopActive;
+	bShouldMove = bWantsMove || bGaitStopActive;
 	bIsFalling = Character->GetCharacterMovement()->IsFalling();
 }
 
-void UHuntAnimInstance::UpdateCrossedStop(bool bHasMovementInput, bool bWantsMove)
+void UHuntAnimInstance::UpdateGaitStop(bool bHasMovementInput, bool bWantsMove, float DeltaSeconds)
 {
+	// 이만큼(초) 움직인 뒤에만 멈춤 클립을 쓴다. 그 전에는 다리가 아직 온전한 걸음이 아니라 클립과 이어지지 않고, 톡 눌러도 멀리 간다
+	constexpr float MinMoveTime = 0.5f;
+
 	// bShouldMove는 아직 지난 프레임 값이다(움직이다 멈추는 순간을 안다)
-	const bool bWasClipActive = bCrossedStopActive;
-	bCrossedStopActive = CrossedStopMontage && Montage_IsActive(CrossedStopMontage) && Montage_GetPosition(CrossedStopMontage) < CrossedStopEndTime;
-	// 멈춤 클립은 서 있는 걸음용이라 웅크린 동안은 쓰지 않는다
-	if (bShouldMove && !bIsCrouched && !bCrossedStopActive && ((!bHasMovementInput && TryPlayJogStop()) || (!bWantsMove && TryPlayCrossedStop())))
+	const bool bWasClipActive = bGaitStopActive;
+	bGaitStopActive = GaitStopMontage && Montage_IsActive(GaitStopMontage) && Montage_GetPosition(GaitStopMontage) < GaitStopEndTime;
+	// 클립은 서 있는 걸음용이라 웅크린 동안은 쓰지 않는다. 맞는 클립이 없으면 ABP의 보통 멈춤으로 선다
+	const bool bReleased = !bHasMovementInput && MoveInputTime >= MinMoveTime;
+	if (bReleased && bShouldMove && !bIsCrouched && !bGaitStopActive && AreHipsSettled())
 	{
-		bCrossedStopActive = true;
+		bGaitStopActive = TryPlayGaitStop(DeltaSeconds);
+	}
+	MoveInputTime = bHasMovementInput ? MoveInputTime + DeltaSeconds : 0.f;
+	// 앞·뒤·옆 멈춤은 두 발이 대기 자세보다 좁게 선다. 대기로 섞이는 동안 발이 끌리지 않게 딛은 자리에 고정한다
+	if (bWasClipActive && !bGaitStopActive && !bWantsMove)
+	{
+		for (FFootLock& Foot : Feet)
+		{
+			Foot.bLockRequested = true;
+			Foot.LockDelay = 0.f;
+		}
 	}
 	// 클립이 끝나며 들어가는 Stop 상태에서는 발이 이미 제자리라 발 고정·Stop_Down을 하지 않는다
-	bSkipStopFeet = !bWantsMove && (bSkipStopFeet || (bWasClipActive && !bCrossedStopActive));
+	bSkipStopFeet = !bWantsMove && (bSkipStopFeet || (bWasClipActive && !bGaitStopActive));
 }
 
 void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
@@ -324,8 +406,10 @@ void UHuntAnimInstance::UpdateLean(float DeltaSeconds)
 		const float MaxAccel = FVector::DotProduct(Accel, Velocity) > 0.f ? Movement->GetMaxAcceleration() : Movement->GetMaxBrakingDeceleration();
 		// 몸(루트)이 RootYawOffset만큼 돌아가 있으면 그 몸 기준으로 기울인다
 		const FVector Relative = (Character->GetActorRotation() + FRotator(0.f, RootYawOffset, 0.f)).UnrotateVector(Accel.GetClampedToMaxSize(MaxAccel)) / FMath::Max(MaxAccel, 1.f);
-		LeanFB = FMath::FInterpTo(LeanFB, Relative.X, DeltaSeconds, LeanInterpSpeed);
-		LeanLR = FMath::FInterpTo(LeanLR, Relative.Y, DeltaSeconds, LeanInterpSpeed);
+		// 앞·뒤·옆 멈춤 클립에는 제동에 버티는 상체가 이미 들어 있다
+		const float LeanScale = bGaitStopActive ? 0.f : 1.f;
+		LeanFB = FMath::FInterpTo(LeanFB, Relative.X * LeanScale, DeltaSeconds, LeanInterpSpeed);
+		LeanLR = FMath::FInterpTo(LeanLR, Relative.Y * LeanScale, DeltaSeconds, LeanInterpSpeed);
 	}
 	PrevVelocity = Velocity;
 }
@@ -369,8 +453,8 @@ void UHuntAnimInstance::UpdateGaitBlend()
 	// 걷기·조깅 재생 속도 하한. 너무 느리게 재생하면 슬로모션처럼 보인다
 	constexpr float MinPlayRate = 0.85f;
 	// 뒤로 갈 때는 이 속도(cm/s)보다 빨라야 조깅 걸음을 쓴다. 뒤 조깅(210)은 조깅 샘플(350)을 하한까지 늦춰도 다리가 더 빨라 발이 미끄러지므로
-	// 걷기 걸음을 빨리 재생한다. 뒤쪽 옆(약 260 이상)은 조깅 그대로
-	constexpr float MinBackwardRunSpeed = 230.f;
+	// 걷기 걸음을 빨리 재생한다. 뒤 대각선(약 236)도 같은 걸음이라 뒤 조깅 멈춤을 쓴다. 더 옆쪽은 조깅 그대로
+	constexpr float MinBackwardRunSpeed = 245.f;
 
 	// 조깅 중이어도 걷기 샘플보다 느리면(벽에 막혀 미끄러질 때, 멈추는 중) 걷기로 바꾼다
 	// 조깅 블렌드스페이스는 조깅 샘플 속도로 고정되어 느리면 큰 보폭을 슬로모션으로 밟는다
@@ -380,12 +464,6 @@ void UHuntAnimInstance::UpdateGaitBlend()
 	WalkBlendSpeed = FMath::Min(GroundSpeed / WalkPlayRate, WalkAnimSpeed);
 	RunBlendSpeed = FMath::Max(GroundSpeed, JogAnimSpeed);
 	LocomotionPlayRate = FMath::Max(GroundSpeed / FMath::Clamp(GroundSpeed, JogAnimSpeed, FMath::Max(JogAnimSpeed, GetRunAnimSpeed())), MinPlayRate);
-}
-
-float UHuntAnimInstance::GetFeetSideGap() const
-{
-	// 캐릭터 기준 옆 방향으로 왼발이 오른발보다 얼마나 왼쪽에 있는지(cm). 음수면 다리가 교차했다
-	return GetFootLocal(0).X - GetFootLocal(1).X;
 }
 
 void UHuntAnimInstance::UpdateMovingBackward(float DeltaSeconds)
@@ -486,20 +564,26 @@ void UHuntAnimInstance::UpdateStanceAlphas()
 	AimOffsetAlpha = bWeaponHolstered ? 0.f : 1.f - FMath::Max(RelaxedArmsAlpha, WallBlockAlpha);
 }
 
-void UHuntAnimInstance::UpdateLeftHandIK()
+const AHuntWeapon* UHuntAnimInstance::GetWeaponInHand() const
 {
 	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
 	// 넣은 총은 전신 메시의 등 소켓에 붙어 있으므로 손이 잡으러 가지 않게 뺀다
-	const bool bHasWeapon = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
+	const bool bInHand = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
+	return bInHand ? Weapon : nullptr;
+}
+
+void UHuntAnimInstance::UpdateLeftHandIK()
+{
+	const AHuntWeapon* Weapon = GetWeaponInHand();
 	// 총 동작 슬롯(재장전 등)이 섞인 만큼 손 IK를 꺼서 손이 애니메이션대로 움직이게 한다
 	const float GripAlpha = 1.f - ActionMontageWeight;
-	LeftHandIKAlpha = bHasWeapon ? GripAlpha : 0.f;
-	if (bHasWeapon)
+	LeftHandIKAlpha = Weapon ? GripAlpha : 0.f;
+	if (Weapon)
 	{
 		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
 	}
 
-	const UGripAttachmentDefinition* Grip = bHasWeapon ? Weapon->GetGrip() : nullptr;
+	const UGripAttachmentDefinition* Grip = Weapon ? Weapon->GetGrip() : nullptr;
 	LeftHandGripPose = Grip ? Grip->HandPose : nullptr;
 	FQuat GripRotation;
 	const bool bGripHand = LeftHandGripPose && Weapon->GetLeftHandGripRotation(AimAlpha, RelaxedArmsAlpha, GripRotation);
@@ -512,9 +596,9 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 
 void UHuntAnimInstance::UpdateRightHandIK()
 {
-	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
+	const AHuntWeapon* Weapon = GetWeaponInHand();
 	FTransform GripTransform;
-	const bool bRightHand = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent() && Weapon->GetRightHandGripTransform(GripTransform);
+	const bool bRightHand = Weapon && Weapon->GetRightHandGripTransform(GripTransform);
 	// 총 동작 클립(재장전·볼트 조작)은 준비 자세 grip으로 weapon_r을 구웠으므로 몽타주가 섞인 만큼 대기 손 grip을 뺀다
 	RightHandRelaxedAlpha = 0.f;
 	FTransform RelaxedHand;
@@ -546,7 +630,8 @@ void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)
 	constexpr float RelaxedTurnPlayRate = 1.6f;
 
 	const bool bCanTurn = !bShouldMove && !bIsFalling;
-	UpdateRootYawOffset(DeltaSeconds, bCanTurn);
+	// 앞·뒤·옆 멈춤 클립 중에도 서 있을 때처럼 몸을 월드에 고정한다. 시선을 따라 돌면 디딘 발이 끌린다
+	UpdateRootYawOffset(DeltaSeconds, bCanTurn || bGaitStopActive);
 	AdvanceTurnTimers(DeltaSeconds);
 	RelaxedTurnTime = TurnTime * RelaxedTurnPlayRate;
 	ApplyTurnYawCurve();

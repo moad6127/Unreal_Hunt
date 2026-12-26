@@ -26,19 +26,14 @@ public:
 
 protected:
 	// 걷기/달리기 additive를 고르는 데 쓴다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float GroundSpeed = 0.f;
 
 	// 움직이고 있으면 true. 키를 뗀 뒤 감속하는 동안에도 true (전신과 같은 기준)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	bool bShouldMove = false;
 
 	// 걷기·질주 애디티브의 재생 시간(Sequence Evaluator Explicit Time). 전신 Locomotion 동기화 그룹의 발 위치(Foot_L → Foot_R → Foot_L)를
 	// 매 프레임 1인칭 팔 흔들림 한 주기로 바꿔서, 1인칭 팔이 그림자(전신)와 같은 빠르기·같은 쪽으로 흔들린다
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float WalkSwayTime = 0.f;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float SprintSwayTime = 0.f;
 
 	// 조준 블렌드(0~1). 지향사격 ↔ 조준 자세 블렌드 가중치

@@ -2,28 +2,12 @@
 
 
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
+#include "Hunt/Hunt.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/WeaponDefinition.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-
-namespace
-{
-	// 부착물이 총에 주는 태그: GrantedTags + 종류 태그 Attachment.<Slot>
-	FGameplayTagContainer GetAttachmentTags(const UAttachmentDefinition* Attachment)
-	{
-		FGameplayTagContainer Tags = Attachment->GrantedTags;
-		Tags.AddTag(GetAttachmentSlotTag(Attachment->Slot));
-		return Tags;
-	}
-
-	// 슬롯이 붙는 소켓 이름: Socket_<슬롯>
-	FName GetSlotSocketName(EHuntAttachmentSlot Slot)
-	{
-		return FName(*FString::Printf(TEXT("Socket_%s"), *StaticEnum<EHuntAttachmentSlot>()->GetNameStringByValue(static_cast<int64>(Slot))));
-	}
-}
 
 bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachment)
 {
@@ -37,16 +21,16 @@ bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 	FString Reason;
 	if (!CanEquipByTags(Attachment, Reason))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: %s 장착하지 않음"), *Attachment->GetName(), *Reason);
+		UE_LOG(LogHunt, Warning, TEXT("%s: %s 장착하지 않음"), *Attachment->GetName(), *Reason);
 		return false;
 	}
 
-	// 소켓이 어디에도 없으면 그 총에는 이 슬롯이 없다
-	const FName SocketName = GetSlotSocketName(Attachment->Slot);
+	// 슬롯이 붙는 소켓 이름은 Socket_<슬롯>. 소켓이 어디에도 없으면 그 총에는 이 슬롯이 없다
+	const FName SocketName(*FString::Printf(TEXT("Socket_%s"), *StaticEnum<EHuntAttachmentSlot>()->GetNameStringByValue(static_cast<int64>(Attachment->Slot))));
 	USceneComponent* ParentMesh = FindParentMesh(Attachment, SocketName);
 	if (!ParentMesh)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: %s 소켓이 없어 장착하지 않음"), *Attachment->GetName(), *SocketName.ToString());
+		UE_LOG(LogHunt, Warning, TEXT("%s: %s 소켓이 없어 장착하지 않음"), *Attachment->GetName(), *SocketName.ToString());
 		return false;
 	}
 
@@ -119,7 +103,7 @@ void UWeaponAttachmentComponent::GatherWeaponTags(TOptional<EHuntAttachmentSlot>
 	{
 		if (ExcludedSlot != Pair.Key)
 		{
-			const FGameplayTagContainer PartTags = GetAttachmentTags(Pair.Value);
+			const FGameplayTagContainer PartTags = Pair.Value->GetTags();
 			OutWeaponTags.AppendTags(PartTags);
 			if (WeaponDefinition->IsRequiredSlot(Pair.Key))
 			{
@@ -159,7 +143,7 @@ bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Att
 		return false;
 	}
 	// 이미 달린 부착물이 이 부착물의 태그를 막는지(양방향)
-	const FGameplayTagContainer NewTags = GetAttachmentTags(Attachment);
+	const FGameplayTagContainer NewTags = Attachment->GetTags();
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
 	{
 		if (Pair.Key != Attachment->Slot && NewTags.HasAny(Pair.Value->BlockedTags))

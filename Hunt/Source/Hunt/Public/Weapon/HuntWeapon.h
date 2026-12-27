@@ -7,6 +7,7 @@
 #include "Weapon/Attachment/AttachmentTypes.h"
 #include "HuntWeapon.generated.h"
 
+class UAnimInstance;
 class UChassisAttachmentDefinition;
 class UGripAttachmentDefinition;
 class UOpticAttachmentDefinition;
@@ -84,6 +85,10 @@ public:
 	// 지금 구성에 맞는 동작 애님(예: &FHuntWeaponActionAnimSet::ReloadAnims). 총몸 DA → 총 DA 목록에서
 	// RequiredTags가 총 태그에 모두 있고 그 동작 칸이 비어 있지 않은 첫 항목. 없으면 빈 묶음. 돌려준 참조는 DA 안이라 계속 유효하다
 	const FHuntWeaponActionAnims& GetActionAnims(FHuntWeaponActionAnims FHuntWeaponActionAnimSet::* Action) const;
+
+	// 이 총을 들 때 쓸 애님 레이어. 총몸 DA에 있으면 그것, 없으면 총 DA
+	TSubclassOf<UAnimInstance> GetThirdPersonAnimLayers() const;
+	TSubclassOf<UAnimInstance> GetFirstPersonAnimLayers() const;
 
 	// 왼손이 잡을 위치(월드). 지향사격 소켓 → 대기 소켓(RelaxedAlpha) → 조준 소켓(AimAlpha) 순서로 섞는다. 대기·조준 소켓이 없으면 지향사격 소켓
 	FVector GetLeftHandGripLocation(float AimAlpha, float RelaxedAlpha) const;

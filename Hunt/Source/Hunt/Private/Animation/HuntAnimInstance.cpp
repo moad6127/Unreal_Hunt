@@ -41,6 +41,7 @@ void UHuntAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateMovingBackward(DeltaSeconds);
 	UpdateSprintBlend(DeltaSeconds);
 	UpdateStanceAlphas();
+	UpdateAimTransition();
 	ActionSlotWeight = CalcSlotMontageLocalWeight(AHuntCharacter::ThirdPersonActionSlot);
 	ActionMontageWeight = GetSlotMontageGlobalWeight(AHuntCharacter::ThirdPersonActionSlot);
 	// 오른손이 먼저: 대기 손 기준으로 총이 붙는 위치를 바꾸므로, 왼손 목표는 그 뒤의 총 위치로 계산해야 한다
@@ -70,7 +71,7 @@ bool UHuntAnimInstance::TryPlayGaitStop(float DeltaSeconds)
 	// 실제 이동 방향은 이만큼(도)까지 달라도 된다. 대각선에서 두 키를 조금 차이 나게 떼면 방향이 먼저 돌고 다리는 아직 원래 걸음이다
 	constexpr float MaxMoveAngle = 40.f;
 	// 클립 속도와의 비율 범위. 이보다 느리면 걸음도 재생 속도 대신 보폭이 바뀌고(UpdateGaitBlend), 빠르면 질주에서 줄어드는 중이다
-	static const FVector2D SpeedRange(0.85f, 1.05f);
+	const FVector2D SpeedRange(0.85f, 1.05f);
 	// 뒤 대각선은 같은 뒷걸음을 정뒤보다 빠르게 걷고, 뒤 키를 먼저 떼면 1.5배까지 빨라진다. 뒤로는 질주가 없어 넓혀도 된다
 	constexpr float MaxBackwardSpeedRatio = 1.5f;
 
@@ -182,31 +183,36 @@ void UHuntAnimInstance::AnimNotify_HuntStopLockR() { RequestStopFoot(1, false); 
 void UHuntAnimInstance::AnimNotify_HuntStopPlantL() { RequestStopFoot(0, true); }
 void UHuntAnimInstance::AnimNotify_HuntStopPlantR() { RequestStopFoot(1, true); }
 
-bool UHuntAnimInstance::WantsShootingLegs() const
-{
-	return Character->GetRelaxedBlend() < 0.5f;
-}
-
 void UHuntAnimInstance::UpdateLegStance(float DeltaSeconds)
 {
-	// 서 있는 하체가 두 자세 사이를 바꾸는 시간(초) = 전환 애니메이션 재생 시간
-	constexpr float LegStanceBlendTime = 0.4f;
+	// 이동 중에는 서 있는 하체가 보이지 않으므로 전환을 이 시간(초)에 끝내 둔다. 멈췄을 때 발을 또 옮기지 않는다
+	constexpr float MovingLegStanceTime = 0.4f;
 
 	// 서 있는 자세: 대기가 아니면(준비·조준) Lyra 사격 자세(왼발 앞), 대기면 ALS 기본자세(두 발 나란히)
-	// ABP Idle 하체는 전환 애니메이션(LegTransitionAnim)을 ShootingLegsTime으로 평가한다. 발 옮기기도 애니메이션에 들어 있다
+	// 들기와 내리기는 발 옮기는 순서가 달라 클립이 따로다. 한 자세로 다 선 뒤에만 고르고, 도중에 되돌리면 같은 클립을 거꾸로 지난다
+	const bool bShootingLegs = !Character->WantsRelaxedStance();
+	if (ShootingLegsAlpha <= 0.f || ShootingLegsAlpha >= 1.f)
+	{
+		LegTransitionAnim = bShootingLegs ? LegRaiseAnim : LegLowerAnim;
+	}
+	if (!LegTransitionAnim)
+	{
+		return;
+	}
 	// 멈춤 클립이 블렌드 아웃까지 끝날 때는 클립을 고를 때의 자세로 착지한다. 그동안 자세가 바뀌면 전환 애니메이션이 클립에 가려져 발이 끌려간다
+	const float ClipLength = LegTransitionAnim->GetPlayLength();
 	if (!IsGaitStopPlaying())
 	{
-		ShootingLegsAlpha = FMath::FInterpConstantTo(ShootingLegsAlpha, WantsShootingLegs() ? 1.f : 0.f, DeltaSeconds, 1.f / LegStanceBlendTime);
+		ShootingLegsAlpha = FMath::FInterpConstantTo(ShootingLegsAlpha, bShootingLegs ? 1.f : 0.f, DeltaSeconds, 1.f / (bShouldMove ? MovingLegStanceTime : ClipLength));
 	}
-	ShootingLegsTime = LegTransitionAnim ? ShootingLegsAlpha * LegTransitionAnim->GetPlayLength() : 0.f;
+	ShootingLegsTime = (LegTransitionAnim == LegRaiseAnim ? ShootingLegsAlpha : 1.f - ShootingLegsAlpha) * ClipLength;
 }
 
 void UHuntAnimInstance::UpdatePlantTimes()
 {
 	// ALS Plant 시간(초, 걷기 사이클 1.133초): {정면, 왼쪽, 오른쪽}. 뒷걸음과 앞걸음이 따로 있고, 사이 방향은 보간한다
-	static const float PlantSecondsL[2][3] = {{0.133f, 0.2f, 0.233f}, {0.133f, 0.133f, 0.233f}};
-	static const float PlantSecondsR[2][3] = {{0.7f, 0.8f, 0.766f}, {0.7f, 0.8f, 0.7f}};
+	constexpr float PlantSecondsL[2][3] = {{0.133f, 0.2f, 0.233f}, {0.133f, 0.133f, 0.233f}};
+	constexpr float PlantSecondsR[2][3] = {{0.7f, 0.8f, 0.766f}, {0.7f, 0.8f, 0.7f}};
 	const float LegDirection = GetLegDirection();
 	const float SideAlpha = FMath::Clamp((bMovingBackward ? 180.f - FMath::Abs(LegDirection) : FMath::Abs(LegDirection)) / 90.f, 0.f, 1.f);
 	const int32 PlantRow = bMovingBackward ? 1 : 0;
@@ -227,7 +233,7 @@ bool UHuntAnimInstance::ShouldLeaveSettledGaitStop() const
 	// 이 속도(cm/s) 아래면 두 발을 다 딛고 몸도 거의 섰다. 그 뒤 클립에는 숨 고르듯 가라앉는 움직임만 남는다
 	constexpr float SettledSpeed = 5.f;
 	const bool bWantsTurn = FMath::Abs(RootYawOffset) > TurnStartAngle;
-	return bGaitStopActive && GroundSpeed < SettledSpeed && (bWantsTurn || WantsShootingLegs());
+	return bGaitStopActive && GroundSpeed < SettledSpeed && (bWantsTurn || !Character->WantsRelaxedStance());
 }
 
 void UHuntAnimInstance::InterruptGaitStop()
@@ -531,7 +537,7 @@ void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 void UHuntAnimInstance::UpdateSprintBlend(float DeltaSeconds)
 {
 	// 질주 상체 블렌드: 속도가 이 구간의 중간을 넘으면 SprintBlendTime 동안 질주 상체로 바뀐다
-	static const FVector2D SprintBlendSpeed = FVector2D(400.f, 550.f);
+	const FVector2D SprintBlendSpeed = FVector2D(400.f, 550.f);
 	constexpr float SprintBlendTime = 0.4f;
 	// 조준을 누르면 속도와 상관없이 질주 상체를 이 시간에 뺀다. 총 조준 시간(기본 0.25초)보다 짧아야 조준 자세가 질주 팔(총이 가슴을 가로지름) 위에 섞이지 않는다
 	constexpr float SprintToAimBlendTime = 0.15f;
@@ -562,6 +568,33 @@ void UHuntAnimInstance::UpdateStanceAlphas()
 	// 질주도 대기 팔 경로를 쓰므로 AO를 끈다. 켜 두면 아래를 볼 때 상체만 숙여져 질주 팔에 몸이 박힌다(11-24 PIE)
 	// 맨손은 겨눌 총이 없으므로 머리만 본다
 	AimOffsetAlpha = bWeaponHolstered ? 0.f : 1.f - FMath::Max(RelaxedArmsAlpha, WallBlockAlpha);
+}
+
+void UHuntAnimInstance::UpdateAimTransition()
+{
+	// 차이는 총을 다 내렸거나 다 들었을 때 0이다. 그때만 클립을 고르고, 도중에 되돌리면 같은 클립을 거꾸로 지난다
+	const float Progress = Character->GetRelaxedProgress();
+	if (LastRelaxedProgress >= 1.f)
+	{
+		// 들기 클립은 조준하며 들 때의 차이다. 대기에서 바로 쏘거나 웅크려 0.2초에 준비 자세로 갈 때는 쓰지 않는다
+		AimTransitionAnim = Character->GetAimBlend() > 0.f ? AimRaiseAnim : nullptr;
+	}
+	else if (LastRelaxedProgress <= 0.f)
+	{
+		AimTransitionAnim = AimLowerAnim;
+	}
+	LastRelaxedProgress = Progress;
+
+	// 맨손은 총 자세를 쓰지 않으므로 뺀다
+	if (!AimTransitionAnim || bWeaponHolstered)
+	{
+		AimTransitionAlpha = 0.f;
+		return;
+	}
+	AimTransitionTime = (AimTransitionAnim == AimRaiseAnim ? 1.f - Progress : Progress) * AimTransitionAnim->GetPlayLength();
+	// 대기 자세가 덜 섞이는 만큼(질주, 내 그림자 배율) 차이도 줄인다
+	const float RelaxedBlend = Character->GetRelaxedBlend();
+	AimTransitionAlpha = RelaxedBlend > 0.f ? RelaxedAlpha / RelaxedBlend : 0.f;
 }
 
 const AHuntWeapon* UHuntAnimInstance::GetWeaponInHand() const
@@ -599,12 +632,12 @@ void UHuntAnimInstance::UpdateRightHandIK()
 	const AHuntWeapon* Weapon = GetWeaponInHand();
 	FTransform GripTransform;
 	const bool bRightHand = Weapon && Weapon->GetRightHandGripTransform(GripTransform);
-	// 총 동작 클립(재장전·볼트 조작)은 준비 자세 grip으로 weapon_r을 구웠으므로 몽타주가 섞인 만큼 대기 손 grip을 뺀다
+	// 총 동작 클립은 정해진 grip으로 weapon_r을 구웠으므로 몽타주가 섞인 만큼 그 grip으로 바꾼다: 재장전·볼트 조작 = 준비 자세, 넣기·꺼내기 = 대기 자세(대기에서 시작하고 끝난다)
 	RightHandRelaxedAlpha = 0.f;
 	FTransform RelaxedHand;
 	if (bRightHand && Weapon->GetRightHandRelaxedTransform(RelaxedHand))
 	{
-		RightHandRelaxedAlpha = RelaxedArmsAlpha * (1.f - ActionMontageWeight);
+		RightHandRelaxedAlpha = FMath::Lerp(RelaxedArmsAlpha, Character->IsHolsterActionPlaying() ? 1.f : 0.f, ActionMontageWeight);
 		Character->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
 	}
 	RightHandIKAlpha = bRightHand ? (1.f - RightHandRelaxedAlpha) * (1.f - ActionMontageWeight) : 0.f;

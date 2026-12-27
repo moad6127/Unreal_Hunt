@@ -118,6 +118,12 @@ public:
 	// 대기(Relaxed) 자세 블렌드(0 = 준비, 1 = 대기). 시작·끝이 부드럽게 감속된다. 1인칭 대기 포즈가 쓴다
 	float GetRelaxedBlend() const { return FMath::SmoothStep(0.f, 1.f, RelaxedAlpha); }
 
+	// 위 블렌드의 감속 전 진행도(0~1, 일정 속도). 들기·내리기 차이 클립을 이 진행도로 평가한다
+	float GetRelaxedProgress() const { return RelaxedAlpha; }
+
+	// 대기 자세로 가야 하는지(가는 중이거나 이미 대기). 하체는 이 값이 바뀌는 순간 총과 함께 출발한다
+	bool WantsRelaxedStance() const;
+
 	UPROPERTY(BlueprintAssignable, Category = "Interact")
 	FHuntInteractFocusChangedSignature OnInteractFocusChanged;
 
@@ -373,6 +379,8 @@ private:
 	// 카메라가 벽에 들어가면 벽 앞에 세우고 캐릭터를 뒤로 걷게 한다
 	void UpdateCameraWall();
 	void UpdateAimAlpha(float DeltaSeconds);
+	// 조준하는 데 걸리는 시간(초) = 총 기본값 × 부착물 배율. 총이 있을 때만 부른다
+	float GetAimDownSightsTime() const;
 	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
 	void UpdateViewMagnification(float DeltaSeconds);
 	void UpdateCameraView(float AimBlend);
@@ -382,6 +390,10 @@ private:
 	FTransform GetViewTransform() const;
 	// 지금 시야가 평소 시야보다 좁은 비율(1 = 평소, 배율이 높을수록 작다)
 	float GetZoomScale() const;
+	// 시야각 FOV의 세로 절반 각도의 탄젠트. 엔진 기본 MaintainYFOV: FOV는 카메라 AspectRatio에서의 가로 값이고 세로 시야가 고정이라, 세로 기준이면 PIE 창 비율과 무관하다
+	float GetTanHalfVerticalFOV(float FOV) const;
+	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV로 잰다
+	float GetScreenPerCm(float Distance) const;
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
 	const UStaticMeshComponent* GetEquippedOpticMesh() const;
 	// 조준경 앞 렌즈 중심(월드): 접안렌즈 광축(Socket_Sight)을 따라 메시 앞 끝까지 간 점. 조준경 메시는 +Y가 앞이다
@@ -457,7 +469,7 @@ private:
 	// shortcut: 총 자세를 복제하지 않는다(다른 플레이어에게는 대기 자세로 보이고 조준 자세가 안 보임), 멀티 점검 때 복제 추가
 	EHuntWeaponStance Stance = EHuntWeaponStance::Relaxed;
 
-	// 대기 자세로 총을 내린 정도(0~1, 선형). RaiseTime 동안 변한다
+	// 대기 자세로 총을 내린 정도(0~1, 선형). 드는 시간·내리는 시간은 UpdateStance가 정한다
 	float RelaxedAlpha = 1.f;
 
 	// 준비 자세 남은 시간(초)

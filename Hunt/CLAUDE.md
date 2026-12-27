@@ -22,7 +22,7 @@ $UE = "C:\Program Files\Epic Games\UE_5.8\Engine"
 & "$UE\Build\BatchFiles\Build.bat" Hunt Win64 Development -Project="$PWD\Hunt.uproject" -WaitMutex
 
 # Regenerate Visual Studio project files (run after adding/removing C++ files or modules)
-& "$UE\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe" -projectfiles -project="$PWD\Hunt.uproject" -game -engine
+& "$UE\Build\BatchFiles\Build.bat" -projectfiles -project="$PWD\Hunt.uproject" -game -engine
 ```
 
 - Building `HuntEditor` fails while the editor has the project open with Live Coding enabled. Either close the editor or compile via Live Coding (Ctrl+Alt+F11 in the editor). Header changes (new `UPROPERTY`/`UFUNCTION`, new classes) generally need a full editor restart and rebuild.
@@ -34,8 +34,25 @@ $UE = "C:\Program Files\Epic Games\UE_5.8\Engine"
 - Module: `Source/Hunt` (`Hunt.Build.cs`, deps: Core, CoreUObject, Engine, InputCore, EnhancedInput). Targets are `Source/Hunt.Target.cs` (Game) and `Source/HuntEditor.Target.cs` (Editor), both `BuildSettingsVersion.V7` / `EngineIncludeOrderVersion.Unreal5_8`.
 - Classes are grouped by feature subfolder, mirrored between `Public/` and `Private/` (e.g. `Public/Character/HuntCharacter.h` ↔ `Private/Character/HuntCharacter.cpp`). Includes use the subfolder path: `#include "Character/HuntCharacter.h"`. Exported classes use `HUNT_API`.
 - One class per header. Attachment code lives in `Weapon/Attachment/` (attachment definitions, `WeaponAttachmentComponent`); enums/structs shared by two or more attachment classes go in `Weapon/Attachment/AttachmentTypes.h`, types used by one class stay in that class's header.
+- **함수·상수 위치 (12-26 결정):** 클래스에는 그 클래스가 쓰는 것만 둔다.
+  - 함수는 읽는 데이터를 가진 클래스의 멤버로 둔다. cpp에 이름 없는 `namespace`를 만들지 않는다. 한 번만 쓰는 한 줄짜리는 그 자리에 쓴다.
+  - 상수(조정할 수치는 아래 "코드와 에디터 구분" 1번)는 한 함수만 쓰면 그 함수 안에, 여러 함수가 쓰면 클래스 헤더에 둔다. 함수 안의 `static`은 `FName`과 참조로 돌려주는 값에만 쓴다.
+  - cpp 맨 위에는 콘솔 변수만 둔다. 로그는 `LogTemp` 대신 `LogHunt`(`#include "Hunt/Hunt.h"`)를 쓴다.
+  - 새 함수의 `bool` 인자는 설정 함수(`SetWeaponHolstered(bool)`)에만 쓴다.
+  - 함수 라이브러리는 주인 클래스가 없고 여러 곳에서 쓰는 함수가 3개쯤 모이면 주제별로 만든다(예: `HuntWeaponStatics`).
 - Input uses **Enhanced Input** (`DefaultInput.ini` sets `EnhancedPlayerInput` / `EnhancedInputComponent`). Bind actions through `UEnhancedInputComponent` and Input Mapping Contexts rather than legacy axis/action mappings.
 - Content: `Content/Asset/Characters/Mannequins` holds the Manny/Quinn meshes (`UE5_Mannequin_Skeleton`, migrated from a Third Person template without its code) and pistol/rifle/unarmed animation sets. `Content/Map/Hub.umap` is the `GameDefaultMap` and `EditorStartupMap` (hub + shooting range blockout, targets at 25/50/100/200/300m); `Content/Map/DefaultMap.umap` is the old test map.
+
+## 코드와 에디터 구분 (12-26 결정)
+
+**뼈대는 C++, 내용물은 에디터, 실험은 블루프린트.** 새 기능은 엔진 기본 기능이나 설정으로 되는지부터 보고, 에디터에서 할 수 있으면 에디터에서 한다.
+
+1. **수치와 에셋 연결은 에디터:** 플레이해 보며 조정할 값과 에셋 참조는 DataAsset이나 `EditDefaultsOnly` 속성에 둔다. 총·부착물마다 다른 값은 `UPrimaryDataAsset`. 계산식의 일부, 단위 변환, 애님 원본에서 잰 값처럼 조정할 일이 없는 값은 코드 상수로 둔다. C++에 에셋 경로를 적지 않는다.
+2. **내용물은 에디터:** 연출, UI 배치, 애니메이션 전환, 총·부착물·동물 하나하나의 동작.
+3. **실험은 블루프린트:** 동작이 확정되고 여러 곳에서 쓰거나 그래프가 한 화면을 넘으면 C++로 옮긴다.
+4. **처음부터 C++:** 공통 시스템(발사, 장착, 스탯 계산), 네트워크 동기화, 무거운 반복 계산, 여러 곳에서 쓰는 구조체와 enum.
+5. **매 프레임 실행만으로 C++로 정하지 않는다:** 여러 개가 동시에 돌거나 계산이 무거울 때만 C++. 성능이 이유면 먼저 측정한다.
+6. **잘 돌아가는 C++ 로직은 블루프린트로 옮기지 않는다.** 기존 코드 정리는 사용자가 고른 항목만 한다.
 
 ## Editor MCP integration
 
@@ -101,8 +118,7 @@ M5 이후에 직접 재미를 판단하고, 멀티플레이와 콘텐츠 확장 
 - **검증 가능하게:** 각 작업은 "무엇이 되면 끝인지"를 마일스톤 완료 기준에 맞춰 정하고, 끝나면 그 기준으로 확인한다.
 - **두 번 거부되면 방식 바꾸기:** 같은 문제로 두 번 거부되면 값 조정을 멈춘다. 원인을 다시 찾고, 방식이 다른 안 2~3개를 거친 결과물로 비교한 뒤 진행한다.
 - **문제점 먼저 말하기:** 코드가 아닌 작업도 요청에 문제가 보이면 시작 전에 문제점과 대안을 한 번 말한다. 사소한 일은 묻지 않고 진행한다.
-- 데이터(스탯, 부착물 정보)는 코드에 하드코딩하지 않고 `UPrimaryDataAsset`으로 둔다.
-- C++로 작성하고, Blueprint는 UI와 수치 튜닝에만 쓴다.
+- 코드로 만들지 에디터에서 만들지는 위의 "코드와 에디터 구분"을 따른다.
 - UE 네이밍 규칙을 따른다 (`A`/`U`/`F`/`E` 접두사, PascalCase).
 - 새 C++ 파일을 만들면 위의 projectfiles 명령으로 Visual Studio 프로젝트를 새로고침한다.
 - 상세 설계와 진행 상황은 `Docs/`에 둔다. CLAUDE.md에는 요약과 문서 위치만 적는다.

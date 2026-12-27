@@ -206,6 +206,23 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	bool bWeaponHolstered = false;
 
+	// 대기 자세 ↔ 조준·준비 자세를 섞는 직선 경로에 얹을 차이(메시 공간 회전 애디티브, 양 끝은 차이 0). 모든 총이 같이 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UAnimSequence> AimRaiseAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UAnimSequence> AimLowerAnim;
+
+	// 지금 얹는 차이 클립과 평가할 시간(초)·가중치. ABP의 Sequence Evaluator와 애디티브 노드가 쓴다
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UAnimSequence> AimTransitionAnim;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float AimTransitionTime = 0.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float AimTransitionAlpha = 0.f;
+
 	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedAlpha, WallBlockAlpha), 맨손이면 0
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimOffsetAlpha = 1.f;
@@ -273,17 +290,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
 	TObjectPtr<UAnimSequenceBase> StopDownAnimR;
 
-	// 서 있는 하체 진행도(0 = ALS 기본자세 두 발 나란히, 1 = Lyra 사격 자세). 대기가 아니면(준비·조준) 1로 LegStanceBlendTime 동안 일정하게 변한다
+	// 서 있는 하체 진행도(0 = ALS 기본자세 두 발 나란히, 1 = Lyra 사격 자세). 대기가 아니면(준비·조준) 1로 클립 길이 동안 일정하게 변한다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FootLock")
 	float ShootingLegsAlpha = 0.f;
 
-	// 하체 전환 애니메이션을 평가할 시간 = ShootingLegsAlpha × 길이. ABP Idle 하체의 Sequence Evaluator(Explicit Time)에 넣는다
-	// 조준하면 앞으로, 대기로 돌아가면 거꾸로 재생되는 셈
+	// 지금 하체 전환 클립(LegTransitionAnim)을 평가할 시간(초). ABP Idle 하체의 Sequence Evaluator(Explicit Time)에 넣는다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FootLock")
 	float ShootingLegsTime = 0.f;
 
-	// 서 있는 하체 전환 애니메이션(ALS 기본자세 → Lyra 사격 자세, 골반·다리와 발 옮기기 포함). ABP가 평가하는 것과 같은 애니메이션
+	// 서 있는 하체 전환 애니메이션(골반·다리와 발 옮기기 포함). 들기 = ALS 기본자세 → Lyra 사격 자세, 내리기 = 그 반대. 총보다 늦게 끝난다
 	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
+	TObjectPtr<UAnimSequence> LegRaiseAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FootLock")
+	TObjectPtr<UAnimSequence> LegLowerAnim;
+
+	// 위 둘 중 지금 쓰는 클립. ABP Idle 하체의 Sequence Evaluator가 평가한다
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "FootLock")
 	TObjectPtr<UAnimSequence> LegTransitionAnim;
 
 	// 앞·뒤·옆 걷기·조깅 멈춤. 캡슐은 클립의 루트 모션이 움직인다
@@ -367,8 +390,6 @@ private:
 	float MoveInputTime = 0.f;
 
 	// ---- 서 있는 다리·발 고정 ----
-	// 대기가 아니라서(준비·조준) 사격 자세로 서야 하는지
-	bool WantsShootingLegs() const;
 	// 서 있는 하체 자세(ALS 기본 ↔ Lyra 사격) 전환 진행도
 	void UpdateLegStance(float DeltaSeconds);
 	// ABP Stop의 Plant 포즈 평가 시간(이동 방향별 ALS Plant 시간)
@@ -395,6 +416,8 @@ private:
 	void UpdateSprintBlend(float DeltaSeconds);
 	// 조준·벽 앞·대기 자세 가중치
 	void UpdateStanceAlphas();
+	// 들기·내리기 차이 클립 고르기와 평가 시간
+	void UpdateAimTransition();
 	void UpdateAimPitch();
 	// 이 메시의 손에 들고 있는 총. 넣었거나 다른 메시에 붙어 있으면 없음
 	const AHuntWeapon* GetWeaponInHand() const;
@@ -403,6 +426,8 @@ private:
 
 	// SprintAlpha의 감속 전 진행도(0~1, 일정 속도로 변함)
 	float SprintBlend = 0.f;
+	// 지난 프레임의 대기 진행도(GetRelaxedProgress). 다 내렸거나 다 든 자리에서 출발하는 순간을 안다
+	float LastRelaxedProgress = 1.f;
 	// 대기 자세 팔이 실제로 섞인 정도. ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다. UpdateStanceAlphas가 정한다
 	float RelaxedArmsAlpha = 0.f;
 	// 총 동작 슬롯(재장전 등) 몽타주가 섞인 정도. 손 IK를 이만큼 끈다

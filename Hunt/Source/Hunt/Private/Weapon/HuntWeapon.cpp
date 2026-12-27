@@ -79,6 +79,26 @@ const FHuntWeaponActionAnims& AHuntWeapon::GetActionAnims(FHuntWeaponActionAnims
 	return NoAnims;
 }
 
+TSubclassOf<UAnimInstance> AHuntWeapon::GetThirdPersonAnimLayers() const
+{
+	const UChassisAttachmentDefinition* Chassis = GetChassis();
+	if (Chassis && Chassis->ThirdPersonAnimLayers)
+	{
+		return Chassis->ThirdPersonAnimLayers;
+	}
+	return Definition ? Definition->ThirdPersonAnimLayers : nullptr;
+}
+
+TSubclassOf<UAnimInstance> AHuntWeapon::GetFirstPersonAnimLayers() const
+{
+	const UChassisAttachmentDefinition* Chassis = GetChassis();
+	if (Chassis && Chassis->FirstPersonAnimLayers)
+	{
+		return Chassis->FirstPersonAnimLayers;
+	}
+	return Definition ? Definition->FirstPersonAnimLayers : nullptr;
+}
+
 FVector AHuntWeapon::GetLeftHandGripLocation(float AimAlpha, float RelaxedAlpha) const
 {
 	const FVector HipGrip = GetLeftHandSocketComponent(LeftHandSocketName)->GetSocketLocation(LeftHandSocketName);

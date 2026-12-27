@@ -20,6 +20,9 @@ class HUNT_API UAttachmentDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	// 부착물이 총에 주는 태그: GrantedTags + 종류 태그 Attachment.<Slot>
+	FGameplayTagContainer GetTags() const;
+
 	// 종류 태그 Attachment.<Slot>을 자동으로 총에 준다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
 	EHuntAttachmentSlot Slot = EHuntAttachmentSlot::Optic;

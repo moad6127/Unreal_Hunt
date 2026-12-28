@@ -36,6 +36,9 @@ protected:
 	float WalkSwayTime = 0.f;
 	float SprintSwayTime = 0.f;
 
+	// 질주 비중(0~1). GroundSpeed 300~600에 비례한다(3인칭 SprintAlpha와 달리 속도에 바로 묶임). 대기 자세를 빼는 양과 레이어의 걷기 ↔ 질주 흔들림 블렌드가 같이 쓴다
+	float SprintAlpha = 0.f;
+
 	// 조준 블렌드(0~1). 지향사격 ↔ 조준 자세 블렌드 가중치
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimAlpha = 0.f;

@@ -17,7 +17,7 @@ class HUNT_API UMagazineAttachmentDefinition : public UAttachmentDefinition
 public:
 	UMagazineAttachmentDefinition() { Slot = EHuntAttachmentSlot::Magazine; }
 
-	// 탄창에 들어가는 탄 수. 재장전하면 이만큼 채운다(예비 탄약은 무한)
+	// 탄창에 들어가는 탄 수. 재장전하면 이만큼 채운다(예비 탄약은 무한). 탄창마다 꼭 적는다
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine", meta = (ClampMin = "1"))
-	int32 Capacity = 30;
+	int32 Capacity = 1;
 };

@@ -112,6 +112,9 @@ public:
 	// 지금 쏘면 탄이 퍼지는 원뿔의 반각(도). 발사와 크로스헤어가 같이 쓴다
 	float GetCurrentSpread() const;
 
+	// 시야각 FOV의 세로 절반 각도의 탄젠트. 엔진 기본 MaintainYFOV: FOV는 카메라 AspectRatio에서의 가로 값이고 세로 시야가 고정이라, 세로 기준이면 PIE 창 비율과 무관하다
+	float GetTanHalfVerticalFOV(float FOV) const;
+
 	// 벽에 막혀 총을 내린 정도(0 = 평소, 1 = 다 내림). 애님은 내린 자세를 이만큼 섞고, 총은 이만큼 총구 방향으로 쏜다
 	float GetWallBlockAlpha() const { return WallBlockAlpha; }
 
@@ -255,6 +258,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UWeaponDefinition> DefaultWeapon;
 
+	// 카메라 정면으로 벽을 찾는 거리(cm). 벽이 이보다 가까워지면 총을 내리기 시작한다. WallBlockFullDistance보다 커야 한다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Wall Block", meta = (ClampMin = "0.0", Units = "cm"))
+	float WallBlockStartDistance = 75.f;
+
+	// 벽이 이 거리(cm) 이하면 총을 다 내린다. WallBlockStartDistance보다 작아야 한다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Wall Block", meta = (ClampMin = "0.0", Units = "cm"))
+	float WallBlockFullDistance = 45.f;
+
+	// 총을 내리고 올리는 속도. 낮추면 조준·질주가 다시 되는 시점도 늦어진다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Wall Block", meta = (ClampMin = "0.1"))
+	float WallBlockInterpSpeed = 10.f;
+
+	// 카메라에서 상호작용 대상을 찾는 거리(cm)
+	UPROPERTY(EditDefaultsOnly, Category = "Interact", meta = (ClampMin = "0.0", Units = "cm"))
+	float InteractDistance = 250.f;
+
 	// 장착 중인 총(발사용). 1인칭 팔에 붙고 내 화면에만 보인다. 없으면 맨손
 	UPROPERTY(Transient)
 	TObjectPtr<AHuntWeapon> EquippedWeapon;
@@ -390,8 +409,6 @@ private:
 	FTransform GetViewTransform() const;
 	// 지금 시야가 평소 시야보다 좁은 비율(1 = 평소, 배율이 높을수록 작다)
 	float GetZoomScale() const;
-	// 시야각 FOV의 세로 절반 각도의 탄젠트. 엔진 기본 MaintainYFOV: FOV는 카메라 AspectRatio에서의 가로 값이고 세로 시야가 고정이라, 세로 기준이면 PIE 창 비율과 무관하다
-	float GetTanHalfVerticalFOV(float FOV) const;
 	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV로 잰다
 	float GetScreenPerCm(float Distance) const;
 	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
@@ -413,6 +430,8 @@ private:
 	// 시선을 돌리면 조준경 그림자가 늦게 따라오게 한다. 직전 컨트롤 회전을 쓰므로 UpdateWeaponSway보다 먼저 호출
 	void UpdateScopeShadow(float DeltaSeconds);
 	void UpdateWallBlock(float DeltaSeconds);
+	// 벽에 막혀 총이 내려가기 시작했는지. 이 동안은 조준과 질주를 할 수 없다
+	bool IsWallBlocked() const { return WallBlockAlpha >= 0.1f; }
 	// 바라보는 상호작용 대상을 FocusedInteractable에 두고, 바뀌면 OnInteractFocusChanged
 	void UpdateInteractFocus();
 	// 카메라 정면 InteractDistance 안에서 처음 맞은 액터의 켜진 상호작용 컴포넌트

@@ -44,6 +44,9 @@ protected:
 	float SprintSwayTime = 0.f;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Main")
+	float SprintAlpha = 0.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Main")
 	float AimAlpha = 0.f;
 
 private:

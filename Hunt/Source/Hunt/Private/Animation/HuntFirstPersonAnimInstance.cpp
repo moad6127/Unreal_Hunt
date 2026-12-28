@@ -30,8 +30,9 @@ void UHuntFirstPersonAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	AimAlpha = Character->GetAimBlend();
 	// 1인칭은 대기 자세를 전용 포즈(RelaxedAlpha)로 하고, 내린 자세 애디티브는 벽 앞에서만 쓴다(대기에 쓰면 팔이 화면 밖으로 나간다)
 	WallBlockAlpha = Character->GetWallBlockAlpha();
-	// 질주 중에는 준비 자세 위에서 달린다(3인칭과 같게). 질주 비중 = ABP 질주 블렌드와 같은 GroundSpeed 300~600
-	RelaxedAlpha = Character->GetRelaxedBlend() * (1.f - FMath::GetMappedRangeValueClamped(FVector2f(300.f, 600.f), FVector2f(0.f, 1.f), GroundSpeed));
+	SprintAlpha = FMath::GetMappedRangeValueClamped(FVector2f(300.f, 600.f), FVector2f(0.f, 1.f), GroundSpeed);
+	// 질주 중에는 준비 자세 위에서 달린다(3인칭과 같게)
+	RelaxedAlpha = Character->GetRelaxedBlend() * (1.f - SprintAlpha);
 
 	UpdateSwayTimes();
 	UpdateLeftHandIK();

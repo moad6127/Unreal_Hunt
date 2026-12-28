@@ -444,7 +444,7 @@ bool AHuntCharacter::CanSprint(float Angle) const
 	// 입력 방향이 정면에서 이 각도(도) 안일 때만 질주한다. 벗어나면 조깅/걷기 속도로 돌아간다
 	constexpr float SprintMaxAngle = 20.f;
 
-	return Stance != EHuntWeaponStance::Aiming && WeaponAction != EHuntWeaponAction::Reloading && !IsHolsterActionPlaying() && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && WallBlockAlpha < 0.1f;
+	return Stance != EHuntWeaponStance::Aiming && WeaponAction != EHuntWeaponAction::Reloading && !IsHolsterActionPlaying() && !bIsCrouched && bWantsToSprint && Angle <= SprintMaxAngle && !IsWallBlocked();
 }
 
 float AHuntCharacter::GetCurrentSpread() const
@@ -463,12 +463,6 @@ float AHuntCharacter::GetCurrentSpread() const
 
 void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 {
-	// 카메라 정면으로 벽을 찾는 거리(cm). 벽이 이보다 가까워지면 총을 내리기 시작한다
-	constexpr float WallBlockStartDistance = 75.f;
-	// 벽이 이 거리(cm) 이하면 총을 다 내린다
-	constexpr float WallBlockFullDistance = 45.f;
-	// 총을 내리고 올리는 속도
-	constexpr float WallBlockInterpSpeed = 10.f;
 	// 벽 감지 시작점: 카메라에서 총이 놓이는 쪽(시선 기준 X 앞, Y 오른쪽, Z 위)으로 옮긴 위치(cm)
 	// 실제 총 위치를 쓰면 총을 내릴 때마다 벽에서 멀어져 다시 올라가며 떨리므로 카메라 기준 고정값을 쓴다
 	const FVector WallBlockSweepOffset = FVector(0.f, 15.f, -10.f);
@@ -753,18 +747,15 @@ void AHuntCharacter::UpdateCameraWall()
 
 void AHuntCharacter::UpdateAimAlpha(float DeltaSeconds)
 {
-	// 볼트 조작을 시작하며 조준을 푸는 시간(평소 풀기보다 느리게)
-	constexpr float FireActionAimReleaseTime = 0.4f;
-
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
 	if (!Definition)
 	{
 		return;
 	}
 	// 조준 진행도: 총의 조준 시간 동안 일정하게 0↔1. 공중이거나 벽에 막혀 총을 내리면 조준이 풀리고, 버튼을 누르고 있으면 다시 조준한다
-	const bool bAiming = Stance == EHuntWeaponStance::Aiming && !GetCharacterMovement()->IsFalling() && WallBlockAlpha < 0.1f;
+	const bool bAiming = Stance == EHuntWeaponStance::Aiming && !GetCharacterMovement()->IsFalling() && !IsWallBlocked();
 	// 부착물 조준 시간 배율은 조준할 때만. 풀 때는 총 기본값이라 부착물과 상관없이 같다
-	const float ReleaseTime = WeaponAction == EHuntWeaponAction::FireAction ? FireActionAimReleaseTime : Definition->AimDownSightsTime;
+	const float ReleaseTime = WeaponAction == EHuntWeaponAction::FireAction ? Definition->FireActionAimReleaseTime : Definition->AimDownSightsTime;
 	AimAlpha = FMath::FInterpConstantTo(AimAlpha, bAiming ? 1.f : 0.f, DeltaSeconds, 1.f / (bAiming ? GetAimDownSightsTime() : ReleaseTime));
 }
 
@@ -1350,9 +1341,6 @@ void AHuntCharacter::UpdateInteractFocus()
 
 UHuntInteractableComponent* AHuntCharacter::FindInteractable() const
 {
-	// 카메라에서 상호작용 대상을 찾는 거리(cm)
-	constexpr float InteractDistance = 250.f;
-
 	const FVector Start = FirstPersonCamera->GetComponentLocation();
 	const FVector End = Start + GetControlRotation().Vector() * InteractDistance;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntInteract), false, this);
@@ -1601,9 +1589,6 @@ void AHuntCharacter::StartChamberAction()
 
 void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
 {
-	// 쏜 뒤 볼트 조작을 시작하기까지 조준을 유지하는 시간(Hunt·Tarkov 약 0.5초)
-	constexpr float FireActionDelay = 0.45f;
-
 	// 총만 움직이는 발사 동작(M4 노리쇠)은 바로 재생하고 조준을 그대로 둔다
 	if (!Anims.FirstPerson)
 	{
@@ -1621,7 +1606,7 @@ void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
 			StartFireAction();
 		}
 	});
-	GetWorldTimerManager().SetTimer(FireActionDelayTimer, OnDelayDone, FireActionDelay, false);
+	GetWorldTimerManager().SetTimer(FireActionDelayTimer, OnDelayDone, GetWeaponDefinition()->FireActionDelay, false);
 }
 
 void AHuntCharacter::StartFireAction()

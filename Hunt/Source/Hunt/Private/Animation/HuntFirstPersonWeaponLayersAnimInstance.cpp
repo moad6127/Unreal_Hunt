@@ -29,5 +29,6 @@ void UHuntFirstPersonWeaponLayersAnimInstance::NativeThreadSafeUpdateAnimation(f
 	bShouldMove = Main->bShouldMove;
 	WalkSwayTime = Main->WalkSwayTime;
 	SprintSwayTime = Main->SprintSwayTime;
+	SprintAlpha = Main->SprintAlpha;
 	AimAlpha = Main->AimAlpha;
 }

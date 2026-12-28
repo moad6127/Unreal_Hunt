@@ -197,6 +197,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float SprintAlpha = 0.f;
 
+	// 대기 자세 팔이 실제로 섞인 정도(0~1). 질주도 같은 대기 팔 경로를 쓰므로 RelaxedAlpha에서 SprintAlpha만큼 1로 올라간 값이다. ABP의 대기 팔 블렌드와 손 IK가 같이 쓴다
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	float RelaxedArmsAlpha = 0.f;
+
 	// 총 동작 슬롯(볼트 조작·재장전)이 이번 프레임에 섞인 정도(0~1). ABP가 동작 중 조준 따라가기(CR_HuntActionAim)에 쓴다
 	// 블루프린트의 GetSlotLocalWeight는 지난 프레임 값이라 섞이는 동안 총구가 흔들린다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
@@ -318,6 +322,8 @@ private:
 	static constexpr float JogAnimSpeed = 350.f;
 	// 걷기 샘플(ALS 걷기) 속도. 모든 방향이 같다(ALS 원본 ABP의 걷기 기준 속도)
 	static constexpr float WalkAnimSpeed = 150.f;
+	// 골반 앞↔뒤 전환이 끝나는 시간(초). ABP_Hunt_ThirdPerson의 Gait 앞↔뒤 전환 4개의 블렌드 시간(0.5초)과 짝이라, 한쪽을 바꾸면 같이 바꾼다
+	static constexpr float HipsBlendTime = 0.5f;
 	// 몸과 시선이 이 이상 벌어지면 몸이 바로 따라온다
 	// 에임 오프셋(AO_MM_Rifle_Idle_Hipfire) Yaw 범위가 ±90이라 그 이상이면 상체가 시선을 못 따라가 비틀려 보인다
 	static constexpr float MaxRootYawOffset = 90.f;
@@ -428,8 +434,6 @@ private:
 	float SprintBlend = 0.f;
 	// 지난 프레임의 대기 진행도(GetRelaxedProgress). 다 내렸거나 다 든 자리에서 출발하는 순간을 안다
 	float LastRelaxedProgress = 1.f;
-	// 대기 자세 팔이 실제로 섞인 정도. ABP는 대기 블렌드(RelaxedAlpha) 위에 질주(SprintAlpha)도 같은 대기 팔 경로를 쓴다. UpdateStanceAlphas가 정한다
-	float RelaxedArmsAlpha = 0.f;
 	// 총 동작 슬롯(재장전 등) 몽타주가 섞인 정도. 손 IK를 이만큼 끈다
 	float ActionMontageWeight = 0.f;
 

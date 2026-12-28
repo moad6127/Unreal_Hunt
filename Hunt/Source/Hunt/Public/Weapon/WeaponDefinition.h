@@ -98,13 +98,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	bool bCanSwitchFireMode = false;
 
-	// 발사 간격(초)
+	// 발사 간격(초). 볼트액션은 FireActionDelay + 볼트 조작 애님 길이가 실제 간격이라 0으로 둔다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon", meta = (ClampMin = "0.0"))
 	float FireInterval = 0.5f;
 
 	// 조준(ADS)에 걸리는 시간(초). 짧을수록 조준이 빠르다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon", meta = (ClampMin = "0.01"))
 	float AimDownSightsTime = 0.25f;
+
+	// 쏜 뒤 볼트 조작을 시작하기까지 조준을 유지하는 시간(초, Hunt·Tarkov 약 0.5초). 볼트 조작 애님이 있는 총만 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Fire Action", meta = (ClampMin = "0.01"))
+	float FireActionDelay = 0.45f;
+
+	// 볼트 조작을 시작하며 조준을 푸는 시간(초, 평소 풀기보다 느리게). 볼트 조작 애님이 있는 총만 쓴다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Fire Action", meta = (ClampMin = "0.01"))
+	float FireActionAimReleaseTime = 0.4f;
 
 	// 기본 발사음
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")

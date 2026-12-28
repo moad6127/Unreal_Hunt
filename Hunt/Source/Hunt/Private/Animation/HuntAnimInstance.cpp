@@ -156,8 +156,6 @@ bool UHuntAnimInstance::IsGaitStopPlaying() const
 
 bool UHuntAnimInstance::AreHipsSettled() const
 {
-	// ABP Gait 앞↔뒤 전환 블렌드 시간(초)
-	constexpr float HipsBlendTime = 0.5f;
 	return bHipsBackwardTarget == bMovingBackward && TimeSinceHipsSwitch >= HipsBlendTime;
 }
 
@@ -509,9 +507,6 @@ void UHuntAnimInstance::UpdateMovingBackward(float DeltaSeconds)
 
 void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 {
-	// 뒤에서 옆으로 왔거나 좌우를 바로 바꿔 뒷걸음 골반(LB/RB)으로 옆걸음할 때, 이만큼(초) 지나면 앞을 보는 옆걸음(LF/RF)으로 돌아간다
-	// ABP Gait 앞↔뒤 전환 블렌드(0.5초)가 끝난 뒤가 되도록 맞춘다(ALS는 상태 가중치가 1이 된 뒤)
-	constexpr float HipsSettleTime = 0.5f;
 	// 옆 구역의 반폭(도): 90±이 값 안에서는 골반 방향(앞/뒤 블렌드스페이스)을 바꾸지 않는다(ALS 방식)
 	// 넓히면 방향을 자주 바꿔도 골반이 덜 돌지만, 블렌드스페이스가 반대 반구를 접어 읽는 만큼(최대 2배) 발이 앞뒤로 미끄러진다
 	constexpr float SideQuadrantHalfWidth = 10.f;
@@ -519,7 +514,7 @@ void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 	// ALS 방식(Directional States): 캐릭터 정면 기준 이동 방향을 앞·옆·뒤 구역으로 나눈다
 	// 앞 구역이면 앞걸음, 뒤 구역이면 뒷걸음. 옆 구역에 들어오면 일단 지금 골반 방향을 유지하고(뒤에서 왔으면 LB/RB),
 	// 좌우를 바로 뒤집을 때는 골반 상태를 그대로 두고 블렌드스페이스 방향 보간(UpdateFoldedDirections)이 정면/정뒤를 지나 이어지게 한다
-	// 뒷걸음 골반으로 옆걸음하는 건 잠깐뿐: 전환 블렌드가 끝나면(HipsSettleTime) 앞을 보는 옆걸음(LF/RF)으로 돌아간다(ALS LB→LF, RB→RF)
+	// 뒷걸음 골반으로 옆걸음하는 건 잠깐뿐: 전환 블렌드가 끝나면(HipsBlendTime) 앞을 보는 옆걸음(LF/RF)으로 돌아간다(ALS LB→LF, RB→RF)
 	if (AbsDirection < 90.f - SideQuadrantHalfWidth)
 	{
 		bHipsBackwardTarget = false;
@@ -528,7 +523,7 @@ void UHuntAnimInstance::UpdateHipsBackwardTarget(float AbsDirection)
 	{
 		bHipsBackwardTarget = true;
 	}
-	else if (bMovingBackward && bHipsBackwardTarget && TimeSinceHipsSwitch >= HipsSettleTime)
+	else if (bMovingBackward && bHipsBackwardTarget && TimeSinceHipsSwitch >= HipsBlendTime)
 	{
 		bHipsBackwardTarget = false;
 	}

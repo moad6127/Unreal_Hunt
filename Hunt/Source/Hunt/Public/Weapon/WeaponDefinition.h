@@ -8,7 +8,7 @@
 #include "Weapon/Attachment/AttachmentTypes.h"
 #include "WeaponDefinition.generated.h"
 
-class AHuntProjectile;
+class UAmmoDefinition;
 class UChassisAttachmentDefinition;
 class UAnimInstance;
 class UNiagaraSystem;
@@ -86,9 +86,9 @@ public:
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 
-	// 탄속·낙차는 발사체 BP에서 조정한다
+	// 이 총이 쏘는 총알(DA_Ammo_*). 탄속·반동 배율·발사체는 총알이 정한다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	TSubclassOf<AHuntProjectile> ProjectileClass;
+	TObjectPtr<UAmmoDefinition> AmmoType;
 
 	// 시작 발사 모드. 연발은 방아쇠를 누르는 동안 FireInterval마다 쏜다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
@@ -129,6 +129,18 @@ public:
 	// 기본 총구 화염·연기(이펙트의 +X = 총구 방향). 총구 부착물 DA에 MuzzleFlash가 있으면 그것을 쓴다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UNiagaraSystem> MuzzleFlash;
+
+	// 탄피 배출 이펙트(모든 총 공용). 총 메시의 Socket_CaseEject에서 나오고, 탄피 메시는 총알 DA가 정한다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Case Eject")
+	TObjectPtr<UNiagaraSystem> CaseEject;
+
+	// 탄피가 튀는 속도(cm/s). 총 기준 X = 앞(총구 쪽), Y = 오른쪽, Z = 위
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Case Eject")
+	FVector CaseEjectVelocity = FVector(30.f, 300.f, 110.f);
+
+	// 탄피가 배출구를 치고 나가는 소리. 땅에 떨어지는 소리는 CaseEject 이펙트가 낸다
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Case Eject")
+	TObjectPtr<USoundBase> CaseEjectSound;
 
 	// 한 발에 총(1인칭 팔)이 뒤로 밀리는 거리(cm). 화면에 보이는 반동이고 탄착과는 무관하다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Kick", meta = (ClampMin = "0.0"))

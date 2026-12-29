@@ -5,6 +5,7 @@
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Weapon/AmmoDefinition.h"
 #include "Range/HuntRangeTargetComponent.h"
 
 AHuntProjectile::AHuntProjectile()
@@ -17,13 +18,20 @@ AHuntProjectile::AHuntProjectile()
 	Collision->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 	SetRootComponent(Collision);
 
-	// 기본값은 소총탄 대략치(약 800m/s). 탄종별 수치는 BP에서 조정
+	// 모든 총알이 같이 쓰는 기준 낙차(800m/s, 중력 1). 총알별 탄속은 InitFromAmmo가 넣는다
 	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
 	ProjectileMovement->InitialSpeed = 80000.f;
-	ProjectileMovement->MaxSpeed = 80000.f;
 	ProjectileMovement->bRotationFollowsVelocity = true;
 
 	InitialLifeSpan = 3.f;
+}
+
+void AHuntProjectile::InitFromAmmo(const UAmmoDefinition& AmmoType)
+{
+	// 낙차 = ½·g·중력 배율·(거리 ÷ 탄속)²이므로, 중력 배율에 (탄속 ÷ 기준 탄속)²을 곱하면 탄속이 지워진다
+	const float Speed = AmmoType.MuzzleSpeed * 100.f;
+	ProjectileMovement->ProjectileGravityScale *= FMath::Square(Speed / ProjectileMovement->InitialSpeed);
+	ProjectileMovement->InitialSpeed = Speed;
 }
 
 void AHuntProjectile::BeginPlay()

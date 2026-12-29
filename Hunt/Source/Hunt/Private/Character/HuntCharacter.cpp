@@ -476,8 +476,6 @@ void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 		const FVector Start = FirstPersonCamera->GetComponentLocation() + ViewRotation.RotateVector(WallBlockSweepOffset);
 		const FVector End = Start + ViewRotation.Vector() * WallBlockStartDistance;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntWallBlock), false, this);
-		Params.AddIgnoredActor(EquippedWeapon);
-		Params.AddIgnoredActor(BodyWeapon);
 		FHitResult Hit;
 		// 시작부터 벽 안이면 Distance가 0이라 총을 다 내린다
 		if (GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(WallBlockSweepRadius), Params))
@@ -719,8 +717,6 @@ void AHuntCharacter::UpdateCameraWall()
 
 	CameraWallNormal = FVector::ZeroVector;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntCameraWall), false, this);
-	Params.AddIgnoredActor(EquippedWeapon);
-	Params.AddIgnoredActor(BodyWeapon);
 	FHitResult Hit;
 	// 시작점(캡슐 중심)부터 겹쳐 있으면 법선을 믿을 수 없다
 	if (Direction.IsNearlyZero()
@@ -1344,8 +1340,6 @@ UHuntInteractableComponent* AHuntCharacter::FindInteractable() const
 	const FVector Start = FirstPersonCamera->GetComponentLocation();
 	const FVector End = Start + GetControlRotation().Vector() * InteractDistance;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntInteract), false, this);
-	Params.AddIgnoredActor(EquippedWeapon);
-	Params.AddIgnoredActor(BodyWeapon);
 	FHitResult Hit;
 	// 처음 맞은 것만 본다: 벽 너머 대상은 벽에 막혀 고를 수 없다
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) || !Hit.GetActor())
@@ -1458,7 +1452,7 @@ void AHuntCharacter::StartAim()
 		return;
 	}
 	bAimHeld = true;
-	// 재장전 중 누른 조준은 무시한다(끝난 뒤 다시 눌러야 조준). 볼트 조작 중이면 끝난 뒤 FinishFireAction이 조준한다
+	// 재장전 중에는 조준하지 않는다(끝난 뒤 다시 눌러야 조준). 볼트 조작 중이거나 재장전에 볼트 조작이 이어지면, 누르고 있는 동안은 끝난 뒤 FinishFireAction이 조준한다
 	if (WeaponAction != EHuntWeaponAction::Reloading && WeaponAction != EHuntWeaponAction::FireAction)
 	{
 		Stance = EHuntWeaponStance::Aiming;
@@ -1574,6 +1568,14 @@ void AHuntCharacter::OpenBolt()
 	bBoltOpen = WeaponAction == EHuntWeaponAction::FireAction;
 }
 
+void AHuntCharacter::EjectCase()
+{
+	if (EquippedWeapon)
+	{
+		EquippedWeapon->EjectCase();
+	}
+}
+
 void AHuntCharacter::StartChamberAction()
 {
 	const FHuntWeaponActionAnims& FireAnims = EquippedWeapon->GetActionAnims(&FHuntWeaponActionAnimSet::FireAnims);
@@ -1593,6 +1595,7 @@ void AHuntCharacter::PlayFireActionAnims(const FHuntWeaponActionAnims& Anims)
 	if (!Anims.FirstPerson)
 	{
 		PlayWeaponActionAnims(Anims);
+		EquippedWeapon->EjectCase();
 		EquippedWeapon->ChamberRound();
 		return;
 	}

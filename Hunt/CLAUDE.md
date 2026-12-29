@@ -31,7 +31,7 @@ $UE = "C:\Program Files\Epic Games\UE_5.8\Engine"
 
 ## Code layout & conventions
 
-- Module: `Source/Hunt` (`Hunt.Build.cs`, deps: Core, CoreUObject, Engine, InputCore, EnhancedInput). Targets are `Source/Hunt.Target.cs` (Game) and `Source/HuntEditor.Target.cs` (Editor), both `BuildSettingsVersion.V7` / `EngineIncludeOrderVersion.Unreal5_8`.
+- Module: `Source/Hunt` (`Hunt.Build.cs`, deps: Core, CoreUObject, Engine, InputCore, EnhancedInput, GameplayTags / private: UMG, Niagara). Targets are `Source/Hunt.Target.cs` (Game) and `Source/HuntEditor.Target.cs` (Editor), both `BuildSettingsVersion.V7` / `EngineIncludeOrderVersion.Unreal5_8`.
 - Classes are grouped by feature subfolder, mirrored between `Public/` and `Private/` (e.g. `Public/Character/HuntCharacter.h` ↔ `Private/Character/HuntCharacter.cpp`). Includes use the subfolder path: `#include "Character/HuntCharacter.h"`. Exported classes use `HUNT_API`.
 - One class per header. Attachment code lives in `Weapon/Attachment/` (attachment definitions, `WeaponAttachmentComponent`); enums/structs shared by two or more attachment classes go in `Weapon/Attachment/AttachmentTypes.h`, types used by one class stay in that class's header.
 - **함수·상수 위치 (12-26 결정):** 클래스에는 그 클래스가 쓰는 것만 둔다.
@@ -52,7 +52,7 @@ $UE = "C:\Program Files\Epic Games\UE_5.8\Engine"
 3. **실험은 블루프린트:** 동작이 확정되고 여러 곳에서 쓰거나 그래프가 한 화면을 넘으면 C++로 옮긴다.
 4. **처음부터 C++:** 공통 시스템(발사, 장착, 스탯 계산), 네트워크 동기화, 무거운 반복 계산, 여러 곳에서 쓰는 구조체와 enum.
 5. **매 프레임 실행만으로 C++로 정하지 않는다:** 여러 개가 동시에 돌거나 계산이 무거울 때만 C++. 성능이 이유면 먼저 측정한다.
-6. **잘 돌아가는 C++ 로직은 블루프린트로 옮기지 않는다.** 기존 코드 정리는 사용자가 고른 항목만 한다.
+6. **잘 돌아가는 C++ 로직은 블루프린트로 옮기지 않는다.** 기존 코드 정리는 사용자가 고른 항목만 한다. 이미 정한 것은 `Docs/CodeEditorDecisions.md`.
 
 ## Editor MCP integration
 
@@ -80,6 +80,7 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 | 요소 | 역할 | 구현 방식 |
 |---|---|---|
 | `WeaponDefinition` | 총 본체의 기본 스탯·태그, 필수 부품, 출고 부착물 | `UPrimaryDataAsset` |
+| `AmmoDefinition` | 총알의 발사체·탄속·반동 배율. 총 DA의 `AmmoType`에 연결. 낙차와 영점은 모든 총알이 같다(`Docs/AmmoPlan.md`) | `UPrimaryDataAsset` |
 | `AttachmentDefinition` | 슬롯 종류, 메시, 숨길 바디 뼈, 스탯 배율, 태그 | `UPrimaryDataAsset` |
 | 장착 가능 판단 | 총의 태그에 `RequiredTags`가 모두 있고 `BlockedTags`가 없으면 장착. 태그 정의는 `Config/DefaultGameplayTags.ini` | `GameplayTags` |
 | `WeaponAttachmentComponent` | 장착 상태 관리, 소켓에 메시 부착, 최종 스탯 계산 | C++ `UActorComponent` |
@@ -90,12 +91,12 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 - **스탯:** 반동, 탄퍼짐, 조준 속도(ADS), 스코프 배율, 소음. 필요한 게 있다면 사용자에게 필요를 설명한 뒤 허락을 받으면 추가한다.
 - **소켓 이름 규칙:** 부착 슬롯은 `Socket_<EHuntAttachmentSlot 이름>`(예: `Socket_Optic`, `Socket_Handguard`), ADS 정렬용 `Socket_Sight`, 왼손 IK 목표 `Socket_LeftHand`·`Socket_LeftHand_ADS`·`Socket_LeftHand_Relaxed`(3인칭)·`Socket_LeftHand_FP`(1인칭). 예외와 왼손 소켓 상세는 `Docs/AttachmentPlan.md`·`Docs/CharacterDesign.md`.
 - **동작 애님(발사·재장전):** 총 구성 태그로 총몸 DA → 총 DA의 `ActionAnimSets`에서 고른다(`AHuntWeapon::GetActionAnims`). 손잡이 DA는 애님 대신 모양 태그(`Grip.Shape.*`)만 준다.
-- **1인칭 캐릭터 (배그식, 메시 3개, 멀티 대비):** 전신(남에게만 보임, 내 화면엔 그림자), 카메라에 붙은 1인칭 팔(`SK_Arms`), 전신을 Leader Pose로 따르는 하체(`SK_Legs`). 내 총은 1인칭 팔에, 남의 총은 전신 손에 붙는다. 애님 인스턴스는 전신 `UHuntAnimInstance`, 1인칭 팔 `UHuntFirstPersonAnimInstance`. 상세는 `Docs/CharacterDesign.md`.
+- **1인칭 캐릭터 (배그식, 메시 3개, 멀티 대비):** 전신(남에게만 보임, 내 화면엔 그림자), 카메라에 붙은 1인칭 팔(`SKM_Manny_Arms`), 전신을 Leader Pose로 따르는 하체(`SKM_Manny_Legs`). 내 총은 1인칭 팔에, 남의 총은 전신 손에 붙는다. 애님 인스턴스는 전신 `UHuntAnimInstance`, 1인칭 팔 `UHuntFirstPersonAnimInstance`. 상세는 `Docs/CharacterDesign.md`.
 - **총 계열 애님 레이어 (Lyra 방식):** 메인 ABP는 총과 무관한 것만, 총마다 다른 포즈는 레이어(`ALI_HuntWeapon3P`·`ALI_HuntWeaponFP`). 총 DA의 레이어 클래스를 장착 때 연결한다(`AHuntCharacter::LinkWeaponAnimLayers`). 상세는 `Docs/AnimationOverview.md`.
 - **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹, SceneCapture(PIP)는 쓰지 않는다. 실제 시야 기준(`AHuntCharacter::GetAimFOV`, 레티클 mil = 실제 mil). 상세는 `Docs/ScopeDesign.md`.
-- **영점 (배그식 각도 고정):** 탄은 총구에서 영점 지점(`AHuntWeapon::GetZeroPoint`)을 향한다. 다음 단계는 `Docs/AttachmentPlan.md` 4단계.
+- **영점 (배그식 각도 고정):** 탄은 총구에서 영점 지점(`AHuntWeapon::GetZeroPoint`)을 향한다. 상세와 남은 일은 `Docs/AttachmentPlan.md`.
 - **총 넣기(맨손):** 구현됨(H, `AHuntCharacter::ToggleHolster`). 총 액터는 유지하고 넣은 상태만 추가(총은 등 소켓, 맨손 애님 레이어). 넣기·꺼내기 동작은 총몸 DA의 `HolsterAnims`·`DrawAnims`, 멜빵끈은 총 DA의 `SlingMesh`라 새 총은 이 칸을 채운다. 총 변경은 허브에서만, 사냥맵에서는 총 한 자루. 상세는 `Docs/HolsterPlan.md`.
-- **사격 연출·완성도 (12-21 계획):** 카메라 펀치는 구현됨(위로만 튐, 기울기·좌우·시야각은 멀미로 금지, `Docs/CameraPunch.md`). 총소리도 구현됨(발사음은 총 DA의 태그, 조작음은 1인칭 애님 노티파이, 확정된 소리는 요청 없이 변경 금지, `Docs/FireSound.md`). 총구 화염도 구현됨(총구 부착물 DA의 `MuzzleFlash`, 비면 총 DA 기본). 나머지는 구현 전: 탄피·탄착은 M2 마무리, 작업대 피드백은 M3, 숨 흔들림·탄 카메라·혈흔은 M4. 상세는 `Docs/PolishPlan.md`.
+- **사격 연출·완성도 (12-21 계획):** 카메라 펀치는 구현됨(위로만 튐, 기울기·좌우·시야각은 멀미로 금지, `Docs/CameraPunch.md`). 총소리도 구현됨(발사음은 총 DA의 태그, 조작음은 1인칭 애님 노티파이, 확정된 소리는 요청 없이 변경 금지, `Docs/FireSound.md`). 총구 화염도 구현됨(총구 부착물 DA의 `MuzzleFlash`, 비면 총 DA 기본). 탄피 배출·소리도 적용됨(탄피 메시는 총알 DA, 이펙트·배출음은 총 DA). 나머지는 구현 전: 탄착은 M2 마무리, 작업대 피드백은 M3, 숨 흔들림·탄 카메라·혈흔은 M4. 상세는 `Docs/PolishPlan.md`.
 - **벽 앞 총 내리기:** 구현됨(`AHuntCharacter::UpdateWallBlock` → `WallBlockAlpha`). 보강 계획은 `Docs/CharacterDesign.md`.
 - **레벨 구조 (11-29 결정):** 허브(사냥 기지) 안에 사격장·작업대(M3)·상점(M5)·사냥터 출발 지점(M4)을 모아 개조 → 시험 사격을 맵 이동 없이 한다. 사냥터는 맵마다 따로(`OpenLevel`), World Partition은 M5 이후. 맵 이동 시 개조 상태는 `GameInstance`(M4) → `SaveGame`(M5).
 

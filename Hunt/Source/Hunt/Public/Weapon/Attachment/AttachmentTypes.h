@@ -107,7 +107,7 @@ struct FHuntWeaponActionAnims
 {
 	GENERATED_BODY()
 
-	// 1인칭 팔(슬롯 DefaultSlot). 동작 시간은 이 애니메이션 길이이고, 나머지는 이 길이에 맞춰 재생 속도를 바꾼다
+	// 1인칭 팔(슬롯 DefaultSlot, 볼트 조작은 FireAction). 동작 시간은 이 애니메이션 길이이고, 나머지는 이 길이에 맞춰 재생 속도를 바꾼다
 	UPROPERTY(EditDefaultsOnly)
 	TObjectPtr<UAnimSequenceBase> FirstPerson;
 

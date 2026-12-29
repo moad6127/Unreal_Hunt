@@ -10,6 +10,7 @@
 class UAnimInstance;
 class UChassisAttachmentDefinition;
 class UGripAttachmentDefinition;
+class UNiagaraComponent;
 class UOpticAttachmentDefinition;
 class USkeletalMeshComponent;
 class UWeaponAttachmentComponent;
@@ -43,6 +44,9 @@ public:
 	// 약실이 비었고 탄창에 탄이 있으면 탄창에서 한 발을 약실로 옮긴다. 이미 장전돼 있으면 그대로
 	void ChamberRound();
 
+	// 약실에 쏜 탄피가 남아 있으면 화면에 보이는 총에서 튀어나오게 한다. 없으면 무시
+	void EjectCase();
+
 	// 현재 영점 거리(m). 조준경의 [ZeroDistance, MaxZeroDistance] 안으로 잘라 쓰므로 조준경이 바뀌어도 범위 안이다. 조준경이 없으면 기계식 조준 기본값
 	float GetZeroDistance() const;
 
@@ -68,6 +72,9 @@ public:
 
 	// 이 총의 총구 끝에 화염·연기를 한 번 낸다. 화면에 보이는 총에서 부른다
 	void PlayMuzzleFlash() const;
+
+	// 이 총의 배출구에서 탄피가 한 개 튀어나온다. 화면에 보이는 총에서 부른다
+	void PlayCaseEject() const;
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	USkeletalMeshComponent* GetSling() const { return Sling; }
@@ -102,13 +109,13 @@ public:
 	// 1인칭 왼손(hand_l) 방향(월드). 1인칭 왼손 소켓에 회전을 넣은 총·부품만 true (없으면 그립 포즈 애니메이션의 손 방향)
 	bool GetFirstPersonLeftHandGripRotation(FQuat& OutRotation) const;
 
-	// 오른손이 쥐는 지점(Socket_Grip)의 총 메시 공간 위치(권총 손잡이 → 총몸 → 총 순서). 손 기준점에 이 지점이 오도록 총을 붙인다. 소켓이 없으면 원점. 부착물을 단 뒤에 읽는다
+	// 오른손이 쥐는 지점(Socket_Grip)의 총 메시 공간 위치(권총 손잡이 → 필수 부품 → 총 순서). 손 기준점에 이 지점이 오도록 총을 붙인다. 소켓이 없으면 원점. 부착물을 단 뒤에 읽는다
 	FVector GetRightHandGripOffset() const;
 
-	// 3인칭 오른손목(hand_r)이 갈 곳(월드). 총몸 → 필수 부품 → 총 순서로 Socket_RightHand를 찾는다. 없으면 false (애니메이션의 손 그대로)
+	// 3인칭 오른손목(hand_r)이 갈 곳(월드). 권총 손잡이 → 필수 부품 → 총 순서로 Socket_RightHand를 찾는다. 없으면 false (애니메이션의 손 그대로)
 	bool GetRightHandGripTransform(FTransform& OutTransform) const;
 
-	// 대기 자세의 3인칭 오른손목(hand_r) 자리(총 메시 공간). 총몸 → 필수 부품 → 총 순서로 Socket_RightHand_Relaxed를 찾는다. 없으면 false
+	// 대기 자세의 3인칭 오른손목(hand_r) 자리(총 메시 공간). 권총 손잡이 → 필수 부품 → 총 순서로 Socket_RightHand_Relaxed를 찾는다. 없으면 false
 	// 있으면 대기 동안 대기 애니메이션 손이 총을 쥐고(오른손 IK·방아쇠 손가락 끔) 총이 이 자리 기준으로 손에 붙는다
 	bool GetRightHandRelaxedTransform(FTransform& OutTransform) const;
 
@@ -160,12 +167,20 @@ private:
 	void SpawnProjectile(const FVector& Location, const FRotator& Rotation);
 	void PlayFireSound(const FVector& Location);
 	void PlayDryFireSound();
+	// 총구 화염·탄피 이펙트의 방향(이펙트의 +X = 총열). 소켓마다 축이 달라 총 메시에서 읽는다(총열 = +Y)
+	FRotator GetEffectRotation() const;
+	// 이펙트를 총과 같은 방식으로 그려 1인칭·조준 중에도 총구·배출구와 크기·위치를 맞춘다. 풀에서 다시 쓰는 컴포넌트라 켜기 전에 매번 부른다
+	void MatchEffectRendering(UNiagaraComponent& Effect) const;
+	// 화면에 보이는 총. 1인칭 총이 숨겨져 있으면(3인칭 테스트 BP) 전신 총
+	const AHuntWeapon* GetVisibleWeapon() const;
 	// 소유 캐릭터의 조준선 반동(첫 발·지향사격 배율 적용), 총 킥, 카메라 펀치
 	void ApplyRecoilToOwner();
 
 	// shortcut: 복제하지 않는다(1인칭 총만 쏘고 센다), 멀티 점검 때 발사와 함께 서버 기준으로
 	int32 Ammo = 0;
 	bool bChambered = false;
+	// 쏜 뒤 아직 빼지 않은 탄피가 약실에 있다
+	bool bHasSpentCase = false;
 	// 플레이어가 맞춘 영점(m). 0이면 조준경의 시작 영점. 읽을 때는 GetZeroDistance로 조준경 범위에 맞춘다
 	float ZeroDistance = 0.f;
 	// 플레이어가 맞춘 배율 칸(조준경 MagnificationSteps의 순번). 0 = 최소 배율. 조준경을 바꾸면 영점과 함께 처음으로(ResetScopeSettings)

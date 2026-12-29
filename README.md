@@ -62,13 +62,13 @@ theHunter: Call of the Wild 같은 사냥 게임에 총기 부착물 개조(조�
 
 ***CLAUDE.md 작업 규칙 (일부)***
 
-> 현재 마일스톤의 완료 기준에 필요한 코드만 작성한다. 다음 단계를 위한 추상화는 미리 만들지 않는다.
+> 뼈대는 C++, 내용물은 에디터, 실험은 블루프린트.
 
-> 요청한 부분만 수정하고, 관련 없는 코드는 정리하지 않는다.
+> 각 작업은 "무엇이 되면 끝인지"를 마일스톤 완료 기준에 맞춰 정하고, 끝나면 그 기준으로 확인한다.
 
-> 불확실한 UE 5.8 API나 에셋 구조는 추측하지 말고 확인하거나 질문한다.
+> 같은 문제로 두 번 거부되면 값 조정을 멈춘다. 원인을 다시 찾고, 방식이 다른 안 2~3개를 비교한 뒤 진행한다.
 
-> 도구가 부족해도 바로 추가하지 않는다. 어떤 작업을 할 수 있게 되는 도구인지 먼저 설명하고, 허락을 받은 뒤에 추가한다.
+> 도구가 부족해도 바로 추가하지 않는다. 어떤 작업을 할 수 있게 되는 도구인지 사용자에게 먼저 설명하고, 허락을 받은 뒤에 추가한다.
 
 ***작업 진행 방식***
 
@@ -128,6 +128,7 @@ UEdGraphNode* UHuntAnimGraphToolset::AddTransition(UEdGraphNode* From, UEdGraphN
 | `AddState`, `AddConduit`, `AddTransition`, `SetEntryState` | 스테이트 머신에 스테이트와 전환 추가 |
 | `RenameNode`, `RemoveNodes`, `CopyNodes`, `MoveNodes` | 애님 노드 편집, 그래프 간 복사와 이동 |
 | `AddBlendPin`, `CompileWithMessages` | 블렌드 핀 추가, 컴파일 결과 확인 |
+| `AddLayerFunction`, `ImplementLayerInterface`, `AddLinkedLayerNode` | 총 계열별 애님 레이어 만들기와 연결 |
 
 <br>
 
@@ -185,20 +186,26 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 {
 	...
 	const FVector ViewDirection = ViewRotation.Vector();
-	const FVector AimPoint = GetAimPoint(OwnerPawn, ViewLocation, ViewDirection);
-
-	// 벽에 붙어 총구가 조준점보다 앞에 나가 있으면 뒤로 쏘지 않도록 시선 방향을 쓴다
-	const FVector Direction = (AimPoint - MuzzleLocation).GetSafeNormal();
-	const FVector AimDirection = (Direction | ViewDirection) > 0.f ? Direction : ViewDirection;
+	const FVector AimDirection = (GetZeroPoint(ViewLocation, ViewDirection, MuzzleLocation) - MuzzleLocation).GetSafeNormal();
 
 	// 벽에 막혀 총을 내린 만큼 크로스헤어 대신 총구가 향한 방향으로 쏜다
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(OwnerPawn);
 	const float WallBlockAlpha = Character ? Character->GetWallBlockAlpha() : 0.f;
 	return FMath::Lerp(AimDirection, Mesh->GetRightVector(), WallBlockAlpha).GetSafeNormal();
 }
+
+FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& ViewDirection, const FVector& MuzzleLocation) const
+{
+	const FVector ZeroPoint = ViewLocation + ViewDirection * GetZeroDistance() * 100.f;
+	...
+	// 그 거리까지 떨어지는 양 ½·g·t²만큼 올려 겨누면 탄이 영점에서 조준선을 지난다
+	return ZeroPoint + FVector::UpVector * (0.5f * Gravity * FlightTime * FlightTime);
+}
 ```
 
-- **발사 방향**: 탄은 총구에서 나가고, 방향은 카메라 중앙 트레이스로 찾은 조준점을 향하도록 했습니다.
+- **발사 방향과 영점**: 탄은 총구에서 나가고, 시선 위 영점 거리 지점을 낙차만큼 올린 점을 향합니다. 그래서 영점 거리에서는 조준선에 맞고, 더 멀면 낙차만큼 아래에 맞습니다. 영점은 위·아래 화살표로 100m씩 바꿀 수 있습니다.
+
+- **총알 데이터**: 탄속, 반동 배율, 탄피 메시는 총이 아니라 총알 DataAsset(`AmmoDefinition`)에 두고, 총은 어떤 총알을 쓰는지만 가집니다.
 
 - **총구 위치**: 소음기 같은 총구 부착물이 있으면 부착물 끝의 `Socket_Muzzle`에서, 없으면 핸드가드 총열 끝이나 총 메시의 총구에서 탄이 나갑니다.
 
@@ -208,7 +215,7 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 {
 	float Target = 0.f;
-	if (EquippedWeapon && bLowerWeaponNearWall)
+	if (EquippedWeapon && IsWeaponInHands())
 	{
 		...
 		// 시작부터 벽 안이면 Distance가 0이라 총을 다 내린다
@@ -231,13 +238,16 @@ void AHuntCharacter::UpdateWallBlock(float DeltaSeconds)
 void AHuntCharacter::UpdateCameraView(float AimBlend)
 {
 	FirstPersonCamera->SetRelativeLocation(HeadCameraLocation);
-	FirstPersonCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, AimFOV, AimBlend));
-	// 0.4면 근평면이 총 기준 12.5cm라 조준경 접안렌즈가 잘려, 조준 중에는 1로 둔다
+	FirstPersonCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, GetAimFOV(), AimBlend));
+	FirstPersonCamera->SetFirstPersonFieldOfView(FMath::Lerp(DefaultFOV, GetAimFirstPersonFOV(), AimBlend));
+	// 평소 배율(0.4)이면 근평면이 멀어져 접안렌즈가 잘려, 조준 중에는 1로 둔다
 	FirstPersonCamera->SetFirstPersonScale(FMath::Lerp(DefaultFirstPersonScale, 1.f, AimBlend));
 }
 ```
 
 - **First Person Scale 보간**: 조준경을 달고 쏘면 반동 때문에 렌즈가 잘리는 문제가 있었습니다. 원인은 1인칭 화면 배율 0.4에서 근평면이 실제 조준경 눈 거리보다 멀어지는 것이어서, 조준 중에만 배율을 1까지 보간해 해결했습니다.
+
+- **배율과 총 크기 분리**: 세상을 그리는 시야각과 총을 그리는 시야각을 따로 두어, 고배율로 조준해도 총은 커지지 않습니다. 조준경 화면은 별도 캡처 없이 시야각 축소와 렌즈 머티리얼 마스킹으로 만듭니다.
 
 <br>
 
@@ -248,58 +258,68 @@ void AHuntCharacter::UpdateCameraView(float AimBlend)
 
 - [WeaponAttachmentComponent h](https://github.com/moad6127/Unreal_Hunt/blob/master/Hunt/Source/Hunt/Public/Weapon/Attachment/WeaponAttachmentComponent.h)
 - [WeaponAttachmentComponent C++](https://github.com/moad6127/Unreal_Hunt/blob/master/Hunt/Source/Hunt/Private/Weapon/Attachment/WeaponAttachmentComponent.cpp)
-- [HandguardAttachmentDefinition h](https://github.com/moad6127/Unreal_Hunt/blob/master/Hunt/Source/Hunt/Public/Weapon/Attachment/HandguardAttachmentDefinition.h)
+- [AttachmentDefinition h](https://github.com/moad6127/Unreal_Hunt/blob/master/Hunt/Source/Hunt/Public/Weapon/Attachment/AttachmentDefinition.h)
+- [AttachmentTypes h](https://github.com/moad6127/Unreal_Hunt/blob/master/Hunt/Source/Hunt/Public/Weapon/Attachment/AttachmentTypes.h)
 
 | 슬롯 | 소켓 | 바뀌는 느낌 |
 |---|---|---|
-| Handguard | `Socket_Handguard` | ADS 속도, 반동, 하부 슬롯을 엶 |
-| Optic | `Socket_Optic` | 배율, ADS 속도, 영점 거리 |
-| Muzzle | `Socket_Muzzle` | 소음, 반동 |
-| Underbarrel | `Socket_Underbarrel` | 반동, 흔들림, ADS 속도 |
-| Magazine | `Socket_Magazine` | 장탄수, 무게 |
-| Stock | `Socket_Stock` | 반동, ADS 속도 |
+| Chassis (필수) | `Socket_Chassis` | 손 자세, 반동, 조준 속도 |
+| Handguard (필수) | `Socket_Handguard` | 조준 속도, 레일이 있으면 앞손잡이를 달 수 있음 |
+| Magazine (필수) | `Socket_Magazine` | 장탄수, 조준 속도 |
+| Optic | `Socket_Optic` | 배율, 조준 속도, 영점 범위 |
+| Muzzle | `Socket_Muzzle` | 반동, 발사음, 총구 화염 |
+| Underbarrel | `Socket_Underbarrel` | 반동, 탄퍼짐, 조준 속도, 왼손 자세 |
+| Stock | `Socket_Stock` | 반동, 조준 속도 |
+| PistolGrip | `Socket_PistolGrip` | 오른손 자리 |
 
 ```C++
 bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachment)
 {
 	...
-	// 슬롯을 가진 부모: 총에 켜진 슬롯이면 총, 아니면 장착된 핸드가드(2층)
-	const FHuntWeaponSlot* WeaponSlot = WeaponDefinition->FindSlot(Attachment->Slot);
-	const UHandguardAttachmentDefinition* Handguard = Cast<UHandguardAttachmentDefinition>(EquippedAttachments.FindRef(EHuntAttachmentSlot::Handguard));
-	if (!WeaponSlot && Handguard)
+	FString Reason;
+	if (!CanEquipByTags(Attachment, Reason))
 	{
-		WeaponSlot = Handguard->FindSlot(Attachment->Slot);
-		ParentMesh = AttachmentMeshes.FindRef(EHuntAttachmentSlot::Handguard);
-		Parent = Handguard;
-	}
-	if (!WeaponSlot)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: %s에는 %s 슬롯이 없어 장착하지 않음"), ...);
+		UE_LOG(LogHunt, Warning, TEXT("%s: %s 장착하지 않음"), *Attachment->GetName(), *Reason);
 		return false;
 	}
-	if (!WeaponSlot->Attachments.Contains(Attachment) && WeaponSlot->DefaultAttachment != Attachment)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("%s: %s의 허용 부착물 목록에 없어 장착하지 않음"), ...);
-		return false;
-	}
-	...
-	MeshComponent->AttachToComponent(ParentMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
-	...
-	EquippedAttachments.Add(Attachment->Slot, Attachment);
 
-	if (Attachment->Slot == EHuntAttachmentSlot::Handguard)
+	// 슬롯이 붙는 소켓 이름은 Socket_<슬롯>. 소켓이 어디에도 없으면 그 총에는 이 슬롯이 없다
+	...
+	USceneComponent* ParentMesh = FindParentMesh(Attachment, SocketName);
+	if (!ParentMesh)
 	{
-		ReattachAfterHandguardChange();
+		...
+		return false;
 	}
+
+	AttachSlotMesh(Attachment, ParentMesh, SocketName);
+	SwapHiddenBone(Attachment);
+	EquippedAttachments.Add(Attachment->Slot, Attachment);
+	...
 	return true;
 }
 ```
 
-- **2층 슬롯 구조**: 슬롯은 게임 전체에 하나의 목록으로 두고 총마다 쓸 수 있는 슬롯만 켭니다. 핸드가드에 따라 하부 슬롯이 열리는 2층 구조까지만 두어, 레일이 없는 클래식 핸드가드에는 앞손잡이를 달 수 없게 했습니다.
+```C++
+bool AHuntCharacter::ApplyLoadout(const FHuntWeaponLoadout& NewLoadout)
+{
+	...
+	// 1인칭 총이 실제로 단 결과(거부된 것은 빠짐)를 원본으로 적고, 나머지 두 총은 그 결과대로 단다
+	EquippedWeapon->GetAttachments()->EquipLoadout(NewLoadout);
+	Loadout = EquippedWeapon->GetAttachments()->MakeLoadout();
+	BodyWeapon->GetAttachments()->EquipLoadout(Loadout);
+	LensWeapon->GetAttachments()->EquipLoadout(Loadout);
+	...
+}
+```
 
-- **호환 거부**: 슬롯이 없거나 허용 목록에 없는 부착물은 장착하지 않고, 로그에 이유를 남깁니다.
+- **태그로 호환 판단**: 부착물마다 필요한 태그(`RequiredTags`)와 막는 태그(`BlockedTags`)를 적습니다. 레일이 있는 핸드가드만 레일 태그를 주기 때문에, 레일이 없는 클래식 핸드가드에는 앞손잡이가 달리지 않습니다. 새 총이나 부착물을 넣을 때 허용 목록을 고칠 필요가 없습니다.
 
-- **핸드가드 교체**: 핸드가드가 바뀌면 `ReattachAfterHandguardChange`로 나머지 부착물을 새 핸드가드 소켓에 다시 달고, 맞지 않는 부착물은 떼어 냅니다.
+- **소켓으로 슬롯 판단**: `Socket_<슬롯>` 소켓이 있으면 그 총에 그 슬롯이 있습니다. 핸드가드나 총몸 같은 필수 부품의 메시에 소켓이 있으면 총 대신 그 부품에 붙습니다.
+
+- **개조 상태는 한 곳에**: 원본은 캐릭터가 가진 `FHuntWeaponLoadout` 하나이고, 총 액터 3개(1인칭, 전신, 조준경 렌즈 속)는 그대로 조립만 합니다. 부착물을 바꿀 때마다 처음부터 다시 달아, 바꾼 순서와 상관없이 같은 결과가 나옵니다.
+
+- **거부되면 되돌리기**: 맞지 않는 부착물은 로그에 이유를 남기고 원래 구성으로 되돌립니다.
 
 - **기본 부품 숨기기**: 총 메시에 뼈로 들어 있는 기본 부품(탄창 등)은 부착물을 달면 `HideBoneByName`으로 숨깁니다.
 
@@ -322,10 +342,11 @@ bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 ***M2 세부 진행***
 
 - [x] 부착물 장착, 메시 부착, 호환되지 않는 부착물 거부
-- [x] 총을 M4 모듈러 킷으로 교체
-- [x] 부착물 소켓 우선 사용 (조준경 정렬, 총구 끝에서 발사)
+- [x] 총 두 종을 총몸, 핸드가드, 탄창으로 나누고 태그로 호환 판단
+- [x] 최종 스탯 계산 `ComputeFinalStats`
+- [x] 부착물 에셋 6개
 - [x] 손잡이 왼손 IK (1인칭, 3인칭)
-- [x] 핸드가드 몸체 + 2층 슬롯
-- [ ] 최종 스탯 계산 `ComputeFinalStats`
-- [ ] 부착물 에셋 6개
-- [ ] 스코프 배율, 영점
+- [x] 조준경 배율, 렌즈, 레티클, 영점 조절
+- [x] 발사, 볼트 조작, 재장전 애니메이션
+- [x] 카메라 펀치, 총소리, 총구 화염, 탄피 배출
+- [ ] 탄착 이펙트

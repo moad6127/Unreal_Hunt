@@ -58,7 +58,7 @@ public:
 
 	// 로드아웃대로 총을 조립한다. 시작·개조 모두 이 함수: 총 종류가 다르면 총 3개(1인칭·전신·렌즈 속)를 새로 스폰하고,
 	// 같으면 부착물만 처음부터 다시 단 뒤 손 자리·렌즈 속 총·레티클·애님 레이어를 다시 맞추고 탄을 채운다.
-	// 재장전·볼트 조작 중이면 바꾸지 않고 false
+	// 총 동작(재장전·볼트 조작·넣기·꺼내기) 중이면 바꾸지 않고 false
 	bool ApplyLoadout(const FHuntWeaponLoadout& NewLoadout);
 
 	// 지금 로드아웃의 그 슬롯을 이 부착물로 바꾼다. 거부되면(호환 안 됨) 원래대로 두고 false. 다른 부착물이 빠질 수 있다(예: 레일 없는 핸드가드 → 손잡이)
@@ -151,6 +151,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void OpenBolt();
 
+	// 노리쇠가 끝까지 물러난 시점(볼트 조작·볼트액션 빈 탄창 재장전 애님의 AN_EjectCase 노티파이). 약실에 남은 탄피를 뺀다
+	UFUNCTION(BlueprintCallable, Category = "Weapon")
+	void EjectCase();
+
 	// 넣기·꺼내기 동작에서 총이 등 소켓에 있는 시점(1인칭 클립의 AN_HolsterSwap 노티파이). 내 총·전신 총을 손↔등으로 옮기고 애님 레이어를 같이 바꾼다
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
 	void SwapHolsteredWeapon();
@@ -175,7 +179,7 @@ public:
 	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot = FirstPersonActionSlot);
 
 	// 발사 동작 애니메이션 재생. 팔이 움직이는 동작(볼트 조작)이면 잠시 조준을 유지한 뒤(발사키를 누르고 있으면 뗄 때까지) 조준을 풀고 조작한다.
-	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)
+	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총몸 DA나 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)
 	void PlayFireActionAnims(const FHuntWeaponActionAnims& Anims);
 
 protected:

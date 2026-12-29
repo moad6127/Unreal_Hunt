@@ -99,6 +99,17 @@ bool UHuntAnimInstance::TryPlayGaitStop(float DeltaSeconds)
 	return false;
 }
 
+bool UHuntAnimInstance::GetStepPhase(float& OutPhase) const
+{
+	const FMarkerSyncAnimPosition Step = GetSyncGroupPosition(TEXT("Locomotion"));
+	if (!Step.IsValid())
+	{
+		return false;
+	}
+	OutPhase = (Step.PreviousMarkerName == TEXT("Foot_R") ? 0.5f : 0.f) + Step.PositionBetweenMarkers * 0.5f;
+	return true;
+}
+
 bool UHuntAnimInstance::PlayGaitStopClip(const FHuntGaitStop& Stop, float Speed, float DeltaSeconds)
 {
 	// 클립에서 키를 떼는 시각(초). 그 앞에는 원래 걸음이 들어 있다(make_tracks.py의 PRE)
@@ -109,14 +120,14 @@ bool UHuntAnimInstance::PlayGaitStopClip(const FHuntGaitStop& Stop, float Speed,
 	// 이보다 빨리 재생하면 서두르는 것처럼 보인다
 	constexpr float MaxPlayRate = 1.25f;
 
-	const FMarkerSyncAnimPosition Step = GetSyncGroupPosition(TEXT("Locomotion"));
-	if (!Step.IsValid() || Stop.Clips.IsEmpty())
+	float StepPhase = 0.f;
+	if (!GetStepPhase(StepPhase) || Stop.Clips.IsEmpty())
 	{
 		return false;
 	}
 	// 걸음 위치는 지난 프레임 값이라 한 프레임을 더한다
 	const float PlayRate = FMath::Min(Speed / Stop.Speed, MaxPlayRate);
-	const float Phase = (Step.PreviousMarkerName == TEXT("Foot_R") ? 0.5f : 0.f) + Step.PositionBetweenMarkers * 0.5f + DeltaSeconds * PlayRate / Stop.CycleTime;
+	const float Phase = StepPhase + DeltaSeconds * PlayRate / Stop.CycleTime;
 	// 바로 다음 시점의 클립을 고르고, 거기까지 모자란 만큼은 그 클립의 뗌 이전 걸음부터 재생해 자세를 잇는다
 	const float Slot = FMath::Frac(Phase - Stop.FirstPhase) * Stop.Clips.Num();
 	const int32 Index = FMath::CeilToInt32(Slot);

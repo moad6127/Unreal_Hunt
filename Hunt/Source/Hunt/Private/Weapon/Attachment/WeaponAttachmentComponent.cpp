@@ -3,6 +3,7 @@
 
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Hunt/Hunt.h"
+#include "Weapon/AmmoDefinition.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/WeaponDefinition.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
@@ -226,6 +227,12 @@ FHuntAttachmentStats UWeaponAttachmentComponent::ComputeFinalStats() const
 		Final.HorizontalRecoil *= Stats.HorizontalRecoil;
 		Final.Spread *= Stats.Spread;
 		Final.AimDownSightsTime *= Stats.AimDownSightsTime;
+	}
+	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
+	if (WeaponDefinition && WeaponDefinition->AmmoType)
+	{
+		Final.VerticalRecoil *= WeaponDefinition->AmmoType->RecoilMultiplier;
+		Final.HorizontalRecoil *= WeaponDefinition->AmmoType->RecoilMultiplier;
 	}
 	return Final;
 }

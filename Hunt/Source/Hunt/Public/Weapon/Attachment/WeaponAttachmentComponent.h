@@ -29,7 +29,7 @@ public:
 	const UStaticMeshComponent* FindAttachmentSocketMesh(EHuntAttachmentSlot Slot, FName SocketName) const;
 
 	// 이 소켓이 있는 메시: 그 슬롯 부착물 → 필수 부품(예: 핸드가드, 총몸) → 총 메시. 소켓이 어디에도 없으면 총 메시(DoesSocketExist로 확인)
-	// 하위 부착물이 붙는 자리·발사 위치·왼손 위치가 모두 이 순서를 쓴다
+	// 발사 위치·손 위치가 이 순서를 쓴다. 부착물이 붙는 자리는 FindParentMesh가 정한다
 	const USceneComponent* FindSocketComponent(EHuntAttachmentSlot Slot, FName SocketName) const;
 
 	// 그 슬롯에 달린 부착물의 메시 (없으면 nullptr)
@@ -41,7 +41,7 @@ public:
 	// 지금 총의 태그: 바디 + 장착된 부착물 전체(종류 태그 Attachment.<슬롯> 포함)
 	FGameplayTagContainer GetWeaponTags() const;
 
-	// 장착된 부착물 전체(핸드가드 자식 포함)의 스탯 배율을 곱한 값
+	// 장착된 부착물 전체(핸드가드 자식 포함)의 스탯 배율과 총알의 반동 배율을 곱한 값
 	FHuntAttachmentStats ComputeFinalStats() const;
 
 private:

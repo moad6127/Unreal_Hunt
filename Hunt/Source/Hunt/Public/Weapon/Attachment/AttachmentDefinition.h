@@ -39,7 +39,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Tags")
 	FGameplayTagContainer BlockedTags;
 
-	// 장착된 부착물 메시 중 Socket_<Slot>이 있는 것에, 없으면 총 메시에 붙는다
+	// 필수 부품 메시 중 Socket_<Slot>이 있는 것에, 없으면 총 메시에 붙는다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
 	TObjectPtr<UStaticMesh> Mesh;
 

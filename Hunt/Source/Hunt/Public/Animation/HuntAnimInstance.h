@@ -72,11 +72,14 @@ public:
 
 	float GetActionSlotWeight() const { return ActionSlotWeight; }
 
+	// 지금 걸음 위치(0~1, 왼발 디딤 = 0, 오른발 디딤 = 0.5). 걷는 애니메이션이 재생 중이 아니면 false
+	bool GetStepPhase(float& OutPhase) const;
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	float GroundSpeed = 0.f;
 
-	// 움직이고 있으면 true. 키를 뗀 뒤 감속하는 동안에도 true라 발걸음이 속도에 맞춰 줄어들며 멈춘다
+	// 움직이고 있으면 true. 키를 떼면 멈춤 클립이 도는 동안은 true, 클립이 없으면 멈춤 속도(StopBrakeSpeed) 아래에서 false
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Locomotion")
 	bool bShouldMove = false;
 
@@ -227,11 +230,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimTransitionAlpha = 0.f;
 
-	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedAlpha, WallBlockAlpha), 맨손이면 0
+	// Lyra 에임 오프셋(총을 시선에 겨눔) 가중치 = 1 - max(RelaxedArmsAlpha, WallBlockAlpha), 맨손이면 0
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float AimOffsetAlpha = 1.f;
 
-	// 왼손 IK 가중치(총이 있으면 1). 대기 포즈(A_Hunt_Rifle_Relaxed_Pose)도 왼손 모양을 Lyra 그립과 같게 만들어 두어 IK를 그대로 건다
+	// 왼손 IK 가중치(총이 손에 있으면 1, 총 동작 애님이 섞인 만큼 줄어든다). 대기 포즈(A_Hunt_Rifle_Relaxed_Pose)도 왼손 모양을 Lyra 그립과 같게 만들어 두어 IK를 그대로 건다
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float LeftHandIKAlpha = 0.f;
 
@@ -440,7 +443,7 @@ private:
 	// ---- 제자리 회전 ----
 	void UpdateTurnInPlace(float DeltaSeconds);
 	void UpdateRootYawOffset(float DeltaSeconds, bool bCanTurn);
-	// 이동 중 몸 Yaw 목표(ALS YawOffset): 대기 자세에서만, RelaxedAlpha만큼
+	// 이동 중 몸 Yaw 목표(ALS YawOffset): 대기 자세에서만, 캐릭터의 대기 정도(GetRelaxedBlend)만큼
 	float GetMoveYawOffset() const;
 	void AdvanceTurnTimers(float DeltaSeconds);
 	void ApplyTurnYawCurve();

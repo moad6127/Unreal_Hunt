@@ -8,6 +8,7 @@
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Weapon/Attachment/MagazineAttachmentDefinition.h"
 #include "Weapon/Attachment/OpticAttachmentDefinition.h"
+#include "Weapon/AmmoDefinition.h"
 #include "Weapon/HuntProjectile.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/WeaponDefinition.h"
@@ -327,10 +328,19 @@ void AHuntWeapon::ChamberRound()
 	}
 }
 
+void AHuntWeapon::EjectCase()
+{
+	if (bHasSpentCase)
+	{
+		bHasSpentCase = false;
+		GetVisibleWeapon()->PlayCaseEject();
+	}
+}
+
 void AHuntWeapon::Shoot()
 {
 	const APawn* OwnerPawn = GetInstigator();
-	if (!Definition || !Definition->ProjectileClass || !OwnerPawn)
+	if (!Definition || !Definition->AmmoType || !Definition->AmmoType->ProjectileClass || !OwnerPawn)
 	{
 		return;
 	}
@@ -341,6 +351,7 @@ void AHuntWeapon::Shoot()
 		return;
 	}
 	bChambered = false;
+	bHasSpentCase = true;
 	LastFireTime = GetWorld()->GetTimeSeconds();
 
 	const FVector SpawnLocation = GetSpawnLocation(OwnerPawn);
@@ -350,9 +361,7 @@ void AHuntWeapon::Shoot()
 	SpawnProjectile(SpawnLocation, Direction.Rotation());
 	PlayFireSound(SpawnLocation);
 
-	// 1인칭 총이 숨겨져 있으면(3인칭 테스트 BP) 전신 총이 화면에 보인다
-	const AHuntWeapon* VisibleWeapon = IsHidden() && Character ? Character->GetBodyWeapon() : this;
-	VisibleWeapon->PlayMuzzleFlash();
+	GetVisibleWeapon()->PlayMuzzleFlash();
 	// 1인칭 총의 화염은 렌즈 원 안에서 잘리므로, 조준경으로 볼 때는 렌즈 속 총의 총구에서도 낸다
 	if (Character && !IsHidden() && GetOptic() && Character->GetAimBlend() > 0.f)
 	{
@@ -433,7 +442,8 @@ FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& Vi
 	const FVector ZeroPoint = ViewLocation + ViewDirection * GetZeroDistance() * 100.f;
 
 	// 공기 저항이 없으므로 그 거리까지 떨어지는 양 ½·g·t²만큼 (월드 위쪽으로) 올려 겨누면 탄이 영점에서 조준선을 지난다
-	const UProjectileMovementComponent* Movement = Definition->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();
+	// 낙차는 모든 총알이 발사체 BP의 기준값과 같다(AHuntProjectile::InitFromAmmo)
+	const UProjectileMovementComponent* Movement = Definition->AmmoType->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();
 	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ() * Movement->ProjectileGravityScale);
 	const float FlightTime = FVector::Dist(MuzzleLocation, ZeroPoint) / Movement->InitialSpeed;
 	return ZeroPoint + FVector::UpVector * (0.5f * Gravity * FlightTime * FlightTime);
@@ -464,7 +474,6 @@ FVector AHuntWeapon::GetSpawnLocation(const APawn* OwnerPawn) const
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntWeaponMuzzle), false, OwnerPawn);
-	Params.AddIgnoredActor(this);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, MuzzleLocation, ECC_Visibility, Params))
 	{
 		// 벽 표면에서 살짝 띄워 생기자마자 그 벽에 맞게 한다
@@ -489,11 +498,13 @@ void AHuntWeapon::GetOwnerViewPoint(const APawn* OwnerPawn, FVector& OutLocation
 
 void AHuntWeapon::SpawnProjectile(const FVector& Location, const FRotator& Rotation)
 {
-	FActorSpawnParameters Params;
-	Params.Owner = this;
-	Params.Instigator = GetInstigator();
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	GetWorld()->SpawnActor<AHuntProjectile>(Definition->ProjectileClass, Location, Rotation, Params);
+	// 발사체는 초기화될 때 InitialSpeed를 한 번만 읽으므로 그 전에 총알 값을 넣는다
+	const FTransform Transform(Rotation, Location);
+	if (AHuntProjectile* Projectile = GetWorld()->SpawnActorDeferred<AHuntProjectile>(Definition->AmmoType->ProjectileClass, Transform, this, GetInstigator(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		Projectile->InitFromAmmo(*Definition->AmmoType);
+		Projectile->FinishSpawning(Transform);
+	}
 }
 
 void AHuntWeapon::PlayFireSound(const FVector& Location)
@@ -509,6 +520,17 @@ void AHuntWeapon::PlayFireSound(const FVector& Location)
 	}
 }
 
+FRotator AHuntWeapon::GetEffectRotation() const
+{
+	return FRotationMatrix::MakeFromXZ(Mesh->GetRightVector(), Mesh->GetUpVector()).Rotator();
+}
+
+void AHuntWeapon::MatchEffectRendering(UNiagaraComponent& Effect) const
+{
+	Effect.SetFirstPersonPrimitiveType(Mesh->FirstPersonPrimitiveType);
+	Effect.SetBoundsScale(Mesh->BoundsScale);
+}
+
 void AHuntWeapon::PlayMuzzleFlash() const
 {
 	const UAttachmentDefinition* Muzzle = Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Muzzle);
@@ -520,19 +542,15 @@ void AHuntWeapon::PlayMuzzleFlash() const
 
 	FName MuzzleName;
 	const USceneComponent* MuzzleComponent = FindMuzzle(MuzzleName);
-	// 소켓마다 축이 달라 방향은 총 메시에서 읽는다(총열 = +Y)
-	const FRotator Rotation = FRotationMatrix::MakeFromXZ(Mesh->GetRightVector(), Mesh->GetUpVector()).Rotator();
 	UNiagaraComponent* Flash = UNiagaraFunctionLibrary::SpawnSystemAttached(System, const_cast<USceneComponent*>(MuzzleComponent), MuzzleName,
-		MuzzleComponent->GetSocketLocation(MuzzleName), Rotation, EAttachLocation::KeepWorldPosition,
+		MuzzleComponent->GetSocketLocation(MuzzleName), GetEffectRotation(), EAttachLocation::KeepWorldPosition,
 		/*bAutoDestroy*/ true, /*bAutoActivate*/ false, ENCPoolMethod::AutoRelease);
 	if (!Flash)
 	{
 		return;
 	}
 
-	// 총과 같은 방식으로 그려야 1인칭에서 총구와 어긋나지 않는다. 풀에서 다시 쓰는 컴포넌트라 매번 맞춘 뒤 켠다
-	Flash->SetFirstPersonPrimitiveType(Mesh->FirstPersonPrimitiveType);
-	Flash->SetBoundsScale(Mesh->BoundsScale);
+	MatchEffectRendering(*Flash);
 	// 렌즈 속 총(MF_ScopeLensMask, Custom Primitive Data 0 = 1)의 화염은 렌즈 원 안에만 보인다
 	const TArray<float>& PrimitiveData = Mesh->GetCustomPrimitiveData().Data;
 	const float LensCopy = PrimitiveData.IsEmpty() ? 0.f : PrimitiveData[0];
@@ -545,6 +563,51 @@ void AHuntWeapon::PlayMuzzleFlash() const
 	Flash->SetVariableFloat(AimBlendName, AimBlend);
 	Flash->SetVariableFloat(LensBlendName, LensCopy * AimBlend);
 	Flash->Activate(true);
+}
+
+void AHuntWeapon::PlayCaseEject() const
+{
+	static const FName CaseEjectSocketName(TEXT("Socket_CaseEject"));
+	static const FName CaseMeshName(TEXT("CaseMesh"));
+	static const FName EjectVelocityName(TEXT("EjectVelocity"));
+
+	if (!Definition->CaseEject || !Definition->AmmoType->CaseMesh)
+	{
+		return;
+	}
+	// 총에 붙이지 않아 나온 뒤에는 총을 따라오지 않는다
+	const FRotator Rotation = GetEffectRotation();
+	UNiagaraComponent* Case = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Definition->CaseEject, Mesh->GetSocketLocation(CaseEjectSocketName), Rotation,
+		FVector::OneVector, /*bAutoDestroy*/ true, /*bAutoActivate*/ false, ENCPoolMethod::AutoRelease);
+	if (!Case)
+	{
+		return;
+	}
+
+	MatchEffectRendering(*Case);
+	Case->SetVariableStaticMesh(CaseMeshName, Definition->AmmoType->CaseMesh);
+	// 걷거나 뛰는 중이면 몸의 속도를 더해야 탄피가 뒤로 날아가 보이지 않는다
+	Case->SetVariableVec3(EjectVelocityName, Definition->CaseEjectVelocity + Rotation.UnrotateVector(GetInstigator()->GetVelocity()));
+	Case->Activate(true);
+
+	// 1인칭 방식은 카메라 쪽으로 당겨 그려 바닥의 탄피가 앞에 있는 물체를 뚫고 보인다. 총에서 벗어나면 보통 물체로 그린다
+	constexpr float FirstPersonDuration = 0.3f;
+	FTimerHandle FirstPersonTimer;
+	GetWorldTimerManager().SetTimer(FirstPersonTimer, FTimerDelegate::CreateWeakLambda(Case, [Case]()
+	{
+		Case->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+	}), FirstPersonDuration, false);
+
+	if (Definition->CaseEjectSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Definition->CaseEjectSound, Mesh->GetSocketLocation(CaseEjectSocketName));
+	}
+}
+
+const AHuntWeapon* AHuntWeapon::GetVisibleWeapon() const
+{
+	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetInstigator());
+	return IsHidden() && Character ? Character->GetBodyWeapon() : this;
 }
 
 void AHuntWeapon::PlayDryFireSound()

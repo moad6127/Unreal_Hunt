@@ -2,6 +2,8 @@
 
 
 #include "Weapon/WeaponDefinition.h"
+#include "Weapon/AmmoDefinition.h"
+#include "Weapon/HuntProjectile.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -11,6 +13,12 @@
 EDataValidationResult UWeaponDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+	// 비어 있으면 방아쇠를 당겨도 아무 일이 없다
+	if (!AmmoType || !AmmoType->ProjectileClass)
+	{
+		Context.AddError(FText::FromString(TEXT("AmmoType(총알)이 비어 있거나 그 총알에 ProjectileClass가 없습니다")));
+		Result = EDataValidationResult::Invalid;
+	}
 	const UEnum* SlotEnum = StaticEnum<EHuntAttachmentSlot>();
 	// 필수 부품 칸에는 그 슬롯의 부품만 넣는다
 	const TPair<EHuntAttachmentSlot, const UAttachmentDefinition*> RequiredParts[] = {

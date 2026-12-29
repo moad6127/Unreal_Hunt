@@ -2,6 +2,7 @@
 
 
 #include "Animation/HuntFirstPersonAnimInstance.h"
+#include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -47,11 +48,10 @@ void UHuntFirstPersonAnimInstance::UpdateSwayTimes()
 
 	// 전신 걸음 위치(0~1, Foot_L에서 시작) → 1인칭 걷기(Walk_F 4초 = 6주기)·질주(Run_02 13.33초 = 20주기) 시간. 두 애니메이션 모두 한 주기 0.667초
 	// 0.033/0.3초 = 각 애니메이션에서 총이 처음 메시 +X 끝에 닿는 시각(measure: walk_sway.txt)이라 SwayPhaseOffset 하나로 둘 다 맞춘다
-	const UAnimInstance* BodyAnim = Character->GetMesh()->GetAnimInstance();
-	const FMarkerSyncAnimPosition StepPos = BodyAnim ? BodyAnim->GetSyncGroupPosition(TEXT("Locomotion")) : FMarkerSyncAnimPosition();
-	if (StepPos.IsValid())
+	const UHuntAnimInstance* BodyAnim = Cast<UHuntAnimInstance>(Character->GetMesh()->GetAnimInstance());
+	float StepPhase = 0.f;
+	if (BodyAnim && BodyAnim->GetStepPhase(StepPhase))
 	{
-		const float StepPhase = (StepPos.PreviousMarkerName == TEXT("Foot_R") ? 0.5f : 0.f) + StepPos.PositionBetweenMarkers * 0.5f;
 		if (StepPhase < LastStepPhase - 0.5f)
 		{
 			StepCycle = (StepCycle + 1) % 60; // 60 = 6과 20의 최소공배수

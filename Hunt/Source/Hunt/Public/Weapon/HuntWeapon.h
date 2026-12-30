@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "NiagaraDataInterfaceExport.h"
 #include "Weapon/Attachment/AttachmentTypes.h"
 #include "HuntWeapon.generated.h"
 
@@ -17,7 +18,7 @@ class UWeaponAttachmentComponent;
 class UWeaponDefinition;
 
 UCLASS()
-class HUNT_API AHuntWeapon : public AActor
+class HUNT_API AHuntWeapon : public AActor, public INiagaraParticleCallbackHandler
 {
 	GENERATED_BODY()
 
@@ -74,7 +75,10 @@ public:
 	void PlayMuzzleFlash() const;
 
 	// 이 총의 배출구에서 탄피가 한 개 튀어나온다. 화면에 보이는 총에서 부른다
-	void PlayCaseEject() const;
+	void PlayCaseEject();
+
+	// 탄피 이펙트가 땅에 처음 닿을 때 부른다. 떨어진 자리의 바닥 재질에 맞는 소리를 낸다. Data의 Velocity는 부딪히기 직전 속도
+	virtual void ReceiveParticleData_Implementation(const TArray<FBasicParticleData>& Data, UNiagaraSystem* NiagaraSystem, const FVector& SimulationPositionOffset) override;
 
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	USkeletalMeshComponent* GetSling() const { return Sling; }
@@ -172,7 +176,7 @@ private:
 	// 이펙트를 총과 같은 방식으로 그려 1인칭·조준 중에도 총구·배출구와 크기·위치를 맞춘다. 풀에서 다시 쓰는 컴포넌트라 켜기 전에 매번 부른다
 	void MatchEffectRendering(UNiagaraComponent& Effect) const;
 	// 화면에 보이는 총. 1인칭 총이 숨겨져 있으면(3인칭 테스트 BP) 전신 총
-	const AHuntWeapon* GetVisibleWeapon() const;
+	AHuntWeapon* GetVisibleWeapon();
 	// 소유 캐릭터의 조준선 반동(첫 발·지향사격 배율 적용), 총 킥, 카메라 펀치
 	void ApplyRecoilToOwner();
 

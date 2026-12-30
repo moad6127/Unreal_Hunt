@@ -138,7 +138,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Case Eject")
 	FVector CaseEjectVelocity = FVector(30.f, 300.f, 110.f);
 
-	// 탄피가 배출구를 치고 나가는 소리. 땅에 떨어지는 소리는 CaseEject 이펙트가 낸다
+	// 탄피가 배출구를 치고 나가는 소리. 땅에 떨어지는 소리는 발사체 BP의 CaseLandSounds
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Case Eject")
 	TObjectPtr<USoundBase> CaseEjectSound;
 

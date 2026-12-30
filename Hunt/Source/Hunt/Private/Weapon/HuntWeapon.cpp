@@ -565,11 +565,12 @@ void AHuntWeapon::PlayMuzzleFlash() const
 	Flash->Activate(true);
 }
 
-void AHuntWeapon::PlayCaseEject() const
+void AHuntWeapon::PlayCaseEject()
 {
 	static const FName CaseEjectSocketName(TEXT("Socket_CaseEject"));
 	static const FName CaseMeshName(TEXT("CaseMesh"));
 	static const FName EjectVelocityName(TEXT("EjectVelocity"));
+	static const FName LandHandlerName(TEXT("LandHandler"));
 
 	if (!Definition->CaseEject || !Definition->AmmoType->CaseMesh)
 	{
@@ -586,6 +587,7 @@ void AHuntWeapon::PlayCaseEject() const
 
 	MatchEffectRendering(*Case);
 	Case->SetVariableStaticMesh(CaseMeshName, Definition->AmmoType->CaseMesh);
+	Case->SetVariableObject(LandHandlerName, this);
 	// 걷거나 뛰는 중이면 몸의 속도를 더해야 탄피가 뒤로 날아가 보이지 않는다
 	Case->SetVariableVec3(EjectVelocityName, Definition->CaseEjectVelocity + Rotation.UnrotateVector(GetInstigator()->GetVelocity()));
 	Case->Activate(true);
@@ -604,7 +606,25 @@ void AHuntWeapon::PlayCaseEject() const
 	}
 }
 
-const AHuntWeapon* AHuntWeapon::GetVisibleWeapon() const
+void AHuntWeapon::ReceiveParticleData_Implementation(const TArray<FBasicParticleData>& Data, UNiagaraSystem* NiagaraSystem, const FVector& SimulationPositionOffset)
+{
+	// 탄피가 비스듬히 닿아도 바닥을 찾을 만큼의 거리(cm)
+	constexpr float SearchDistance = 10.f;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntCaseLand), true);
+	Params.bReturnPhysicalMaterial = true;
+	const AHuntProjectile* Projectile = Definition->AmmoType->ProjectileClass->GetDefaultObject<AHuntProjectile>();
+	for (const FBasicParticleData& Case : Data)
+	{
+		const FVector Location = Case.Position + SimulationPositionOffset;
+		const FVector Offset = Case.Velocity.GetSafeNormal() * SearchDistance;
+		FHitResult Floor;
+		GetWorld()->LineTraceSingleByChannel(Floor, Location - Offset, Location + Offset, ECC_Visibility, Params);
+		UGameplayStatics::PlaySoundAtLocation(this, Projectile->GetCaseLandSound(UGameplayStatics::GetSurfaceType(Floor)), Location);
+	}
+}
+
+AHuntWeapon* AHuntWeapon::GetVisibleWeapon()
 {
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetInstigator());
 	return IsHidden() && Character ? Character->GetBodyWeapon() : this;

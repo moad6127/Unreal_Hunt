@@ -8,8 +8,8 @@ public class Hunt : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayTags" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "GameplayTags", "PhysicsCore", "Niagara" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "Niagara" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UMG" });
 	}
 }

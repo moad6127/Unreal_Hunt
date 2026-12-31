@@ -30,7 +30,7 @@ struct FHuntImpact
 	UPROPERTY(EditDefaultsOnly, Category = "Impact")
 	TObjectPtr<UMaterialInterface> HoleDecal;
 
-	// 탄흔 그림 한 변(cm)
+	// 정면으로 맞았을 때 탄흔 그림 한 변(cm). 비스듬히 맞으면 탄이 가던 쪽으로 길어진다
 	UPROPERTY(EditDefaultsOnly, Category = "Impact")
 	float HoleSize = 8.f;
 };
@@ -79,7 +79,9 @@ private:
 
 	// 충돌용 단순 모양에 맞은 자리를 눈에 보이는 메시 표면의 자리·법선·재질로 바꾼다. 못 찾으면 Hit 그대로
 	FHitResult FindVisibleSurface(UPrimitiveComponent* OtherComp, const FHitResult& Hit) const;
-	void SpawnHole(const FHuntImpact& Impact, const FHitResult& Surface) const;
+	// Direction: 탄이 가던 방향
+	void SpawnImpactEffect(const FHuntImpact& Impact, const FHitResult& Surface, const FVector& Direction) const;
+	void SpawnHole(const FHuntImpact& Impact, const FHitResult& Surface, const FVector& Direction) const;
 	// 거리만큼 늦게 들리게 한다
 	void PlayImpactSound(USoundBase* Sound, const FVector& Location) const;
 

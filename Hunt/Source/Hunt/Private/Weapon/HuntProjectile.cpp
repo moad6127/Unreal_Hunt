@@ -8,6 +8,7 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 #include "Weapon/AmmoDefinition.h"
@@ -82,6 +83,7 @@ void AHuntProjectile::OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 	}
 
 	const FHitResult Surface = FindVisibleSurface(OtherComp, Hit);
+	const FVector Direction = (Hit.TraceEnd - Hit.TraceStart).GetSafeNormal();
 	const FHuntImpact* Impact = Impacts.Find(UGameplayStatics::GetSurfaceType(Surface));
 	if (!Impact)
 	{
@@ -89,8 +91,7 @@ void AHuntProjectile::OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 	}
 	if (Impact)
 	{
-		const FRotator EffectRotation = FRotationMatrix::MakeFromXZ(Surface.ImpactNormal, Hit.TraceEnd - Hit.TraceStart).Rotator();
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Impact->Effect, Surface.ImpactPoint, EffectRotation, FVector(1.f), true, true, ENCPoolMethod::AutoRelease);
+		SpawnImpactEffect(*Impact, Surface, Direction);
 		PlayImpactSound(Impact->Sound, Surface.ImpactPoint);
 	}
 
@@ -101,7 +102,7 @@ void AHuntProjectile::OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActo
 	}
 	else if (Impact)
 	{
-		SpawnHole(*Impact, Surface);
+		SpawnHole(*Impact, Surface, Direction);
 	}
 
 	Destroy();
@@ -119,17 +120,35 @@ FHitResult AHuntProjectile::FindVisibleSurface(UPrimitiveComponent* OtherComp, c
 	return OtherComp && OtherComp->LineTraceComponent(Surface, Hit.ImpactPoint - Offset, Hit.ImpactPoint + Offset, Params) ? Surface : Hit;
 }
 
-void AHuntProjectile::SpawnHole(const FHuntImpact& Impact, const FHitResult& Surface) const
+void AHuntProjectile::SpawnImpactEffect(const FHuntImpact& Impact, const FHitResult& Surface, const FVector& Direction) const
+{
+	// Slant: 0 = 정면, 1 = 스침. 파편이 탄이 가던 쪽(+Z)으로 얼마나 기우는지는 이펙트에서 정한다
+	static const FName SlantName(TEXT("Slant"));
+
+	const FRotator EffectRotation = FRotationMatrix::MakeFromXZ(Surface.ImpactNormal, Direction).Rotator();
+	if (UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Impact.Effect, Surface.ImpactPoint, EffectRotation,
+		FVector::OneVector, /*bAutoDestroy*/ true, /*bAutoActivate*/ false, ENCPoolMethod::AutoRelease))
+	{
+		Effect->SetVariableFloat(SlantName, FVector::VectorPlaneProject(Direction, Surface.ImpactNormal).Size());
+		Effect->Activate(true);
+	}
+}
+
+void AHuntProjectile::SpawnHole(const FHuntImpact& Impact, const FHitResult& Surface, const FVector& Direction) const
 {
 	// 표면 안팎으로 그림이 닿는 깊이(cm). 울퉁불퉁한 곳에서도 끊기지 않을 만큼만
 	constexpr float Depth = 4.f;
 	constexpr float FadeSeconds = 3.f;
 	// 화면에서 이보다 작으면 그리지 않는다. 300m 밖 탄흔도 조준경으로 보이게 기본값(0.01)보다 낮춘다
 	constexpr float MinScreenSize = 0.0005f;
+	// 스치듯 맞아도 이 배율까지만 길어진다
+	constexpr float MaxStretch = 2.5f;
 
+	// 비스듬히 맞을수록 탄이 지나간 쪽(+Y)으로 길어진다(1 ÷ 표면에 수직인 정도)
+	const float Stretch = 1.f / FMath::Max(FMath::Abs(Direction | Surface.ImpactNormal), 1.f / MaxStretch);
 	// 데칼은 +X로 비춘다. 표면 안쪽을 보게 해야 빛을 제대로 받는다
-	const FRotator Rotation = FRotationMatrix::MakeFromXY(-Surface.ImpactNormal, FVector::UpVector).Rotator();
-	const FVector HalfSize(Depth, Impact.HoleSize * 0.5f, Impact.HoleSize * 0.5f);
+	const FRotator Rotation = FRotationMatrix::MakeFromXY(-Surface.ImpactNormal, Direction).Rotator();
+	const FVector HalfSize(Depth, Impact.HoleSize * 0.5f * Stretch, Impact.HoleSize * 0.5f);
 	if (UDecalComponent* Hole = UGameplayStatics::SpawnDecalAtLocation(this, Impact.HoleDecal, HalfSize, Surface.ImpactPoint, Rotation))
 	{
 		Hole->SetFadeScreenSize(MinScreenSize);

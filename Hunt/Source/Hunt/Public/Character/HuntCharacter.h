@@ -15,6 +15,8 @@ class UWeaponDefinition;
 class UAnimInstance;
 struct FInputActionValue;
 class UHuntInteractableComponent;
+class UHuntScopeViewComponent;
+class UHuntWeaponMotionComponent;
 
 // 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntInteractFocusChangedSignature, UHuntInteractableComponent*, Interactable);
@@ -88,6 +90,8 @@ public:
 	float GetMagnification() const;
 	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
 	AHuntWeapon* GetLensWeapon() const { return LensWeapon; }
+	UHuntWeaponMotionComponent* GetWeaponMotion() const { return WeaponMotion; }
+	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	// 총을 넣은 상태(맨손)인지. 총 액터 3개는 그대로 살아 있다
 	bool IsWeaponHolstered() const { return Stance == EHuntWeaponStance::Holstered; }
 	// 총을 넣거나 꺼내는 동작 중인지
@@ -129,15 +133,6 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Interact")
 	FHuntInteractFocusChangedSignature OnInteractFocusChanged;
-
-	// 발사 반동. Kick만큼 조준선을 RecoilSmoothTime 동안 올리고, 사격을 멈추면 RecoilRecovery 비율만큼 되돌린다
-	void AddRecoil(const FRotator& Kick);
-
-	// 장착한 총의 킥(화면에 보이는 총 반동)을 한 발 더한다. 연사하면 쌓이고 KickRecoverySpeed로 돌아온다
-	void AddWeaponKick();
-
-	// 카메라 펀치(쏠 때 화면만 짧게 튀는 연출)를 한 발 더한다. 조준점·탄착은 바뀌지 않고 PunchDuration 안에 제자리로 돌아온다
-	void AddCameraPunch();
 
 	// 재장전 완료 시점(1인칭 재장전 애님의 AN_ReloadComplete 노티파이: 일반 = 탄창 꽂힘, 빈 탄창 = 멈치 치기)에 탄창을 채운다
 	UFUNCTION(BlueprintCallable, Category = "Weapon")
@@ -200,14 +195,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh")
 	TObjectPtr<USkeletalMeshComponent> FirstPersonLegs;
 
-	// 조준경 렌즈 마스크 MPC. 벡터 ScopeLens = (접안렌즈 중심 X 오른쪽, Y 위, 반지름, 조준 정도). 위치·반지름은 화면 중앙 원점, 화면 세로 절반 = 1
-	// 조준경 머티리얼이 이 원 안을 잘라내고, 카메라 포스트프로세스가 레티클을 그린다
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
-	TObjectPtr<class UMaterialParameterCollection> ScopeLensParameters;
+	// 반동·총 킥·흔들림·카메라 펀치
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UHuntWeaponMotionComponent> WeaponMotion;
 
-	// 레티클 포스트프로세스 머티리얼(텍스처 파라미터 ReticleTexture). 시작할 때 카메라에 인스턴스로 붙이고 조준경의 Reticle을 넣는다
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Aim")
-	TObjectPtr<class UMaterialInterface> ScopeReticleMaterial;
+	// 조준경 화면(렌즈·그림자·레티클·배율)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<UHuntScopeViewComponent> ScopeView;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> MoveAction;
@@ -318,15 +312,6 @@ private:
 	// 웅크려 걷기 속도(ALS CLF 걷기 ≈ 서서 걷기). 웅크린 동안은 달리기·질주 없이 이 속도만 쓴다(조준 중에는 조준 걷기 속도)
 	static constexpr float CrouchSpeed = 150.f;
 
-	// 조준 시 시야각(가늠쇠 기준). 배율 있는 조준경을 달면 조준경의 실제 시야로 정한다(GetAimFOV)
-	static constexpr float AimFOV = 70.f;
-	// 조준을 다 했을 때 접안렌즈 유리 원의 화면 반지름(화면 세로 절반 = 1, 곧 지름 / 화면 높이). 총과 조준경에 상관없이 같은 크기로 보이게 한다
-	static constexpr float ScopeLensScreenRadius = 0.7f;
-	// 조준 중 눈(카메라)~접안렌즈 거리(cm). 실제 조준경 아이 릴리프(S&B PM II 9cm). 모든 총·조준경이 이 거리로 조준한다
-	static constexpr float ScopeEyeRelief = 9.f;
-	// 조준 시 화면 중앙에 올 총의 가늠자 소켓. 조준하는 동안 팔 전체를 옮겨 이 소켓을 시선 축 위에 둔다
-	static inline const FName SightSocketName = FName(TEXT("Socket_Sight"));
-
 	// 조준을 풀거나 쏜 뒤 준비 자세(총구 앞)를 유지하는 시간(초). 지나면 총을 내린다
 	static constexpr float ReadyHoldTime = 2.f;
 	// 총 동작 애니메이션의 블렌드 인·아웃(초). 재장전이 끊은 볼트 조작이 장전 노티파이에 닿지 않는 조건이 이 값에 달려 있다(ChamberRound)
@@ -381,10 +366,6 @@ private:
 	void AttachFirstPersonWeapon();
 	// 총을 든 동안의 끈 모양(넣기 끈 애님의 첫 모양)으로 둔다. 넣은 상태면 넣기 끈 애님의 끝 모양
 	void ResetSlings();
-	// LensWeapon을 1인칭 총에 겹쳐 붙이고 렌즈 안 전용으로 설정한다. 부착물을 단 뒤에 호출
-	void SetupLensWeapon();
-	// 레티클 포스트프로세스에 장착된 조준경의 레티클을 넣는다(없으면 머티리얼 기본값). 부착물을 단 뒤에 호출
-	void ApplyScopeReticle();
 	// 애님 레이어(총몸 → 총 DA, 넣은 상태면 맨손)를 전신·1인칭 팔 애님에 연결한다. 이전에 연결한 레이어가 다르면 먼저 끊는다
 	void LinkWeaponAnimLayers();
 
@@ -404,35 +385,10 @@ private:
 	void UpdateAimAlpha(float DeltaSeconds);
 	// 조준하는 데 걸리는 시간(초) = 총 기본값 × 부착물 배율. 총이 있을 때만 부른다
 	float GetAimDownSightsTime() const;
-	// 화면 배율(ViewMagnification)이 총에 맞춘 배율을 부드럽게 따라가게 한다
-	void UpdateViewMagnification(float DeltaSeconds);
+	// 카메라 위치·시야각과 카메라 펀치. 조준경 화면(ScopeView->UpdateLensView)이 이 결과를 쓰므로 먼저 호출
 	void UpdateCameraView(float AimBlend);
-	// 카메라 펀치를 되돌리고 화면에 적용한다. 이번 프레임 시야각을 쓰므로 UpdateCameraView 뒤, GetViewTransform을 쓰는 함수 앞에 호출
-	void UpdateCameraPunch(float DeltaSeconds);
-	// 실제로 그려지는 시점(월드): 카메라 컴포넌트 + 카메라 펀치. 화면 위치를 계산할 때 쓴다
-	FTransform GetViewTransform() const;
 	// 지금 시야가 평소 시야보다 좁은 비율(1 = 평소, 배율이 높을수록 작다)
 	float GetZoomScale() const;
-	// 카메라 앞 Distance(cm) 거리의 1cm가 화면에서 몇 "화면 세로 절반"인지. 총은 1인칭 FOV로 그려지므로 그 FOV로 잰다
-	float GetScreenPerCm(float Distance) const;
-	// 장착된 조준경의 메시 (조준경이 없거나 Socket_Sight(접안렌즈)가 없으면 nullptr)
-	const UStaticMeshComponent* GetEquippedOpticMesh() const;
-	// 조준경 앞 렌즈 중심(월드): 접안렌즈 광축(Socket_Sight)을 따라 메시 앞 끝까지 간 점. 조준경 메시는 +Y가 앞이다
-	static FVector GetScopeObjectiveLocation(const UStaticMeshComponent& OpticMesh);
-	// 조준이 끝났을 때의 시야각. 조준경이 있으면 접안렌즈 원이 그 조준경의 실제 시야를 보이는 값, 없으면 AimFOV
-	float GetAimFOV() const;
-	// 조준이 끝났을 때 총을 그리는 시야각. 조준경이 있으면 접안렌즈 원이 화면 높이 70%가 되는 값, 없으면 AimFOV(세상과 같음)
-	float GetAimFirstPersonFOV() const;
-
-	// 반동 (조준선). 이번 프레임에 적용할 몫을 꺼내고 남은 양을 줄인다
-	void ApplyRecoil(float DeltaSeconds);
-	FRotator ConsumePendingRecoil(float DeltaSeconds);
-	FRotator ConsumeRecoilRecovery(float DeltaSeconds);
-
-	// 1인칭 팔 (흔들림·킥·조준 정렬)
-	void UpdateWeaponSway(float DeltaSeconds);
-	// 시선을 돌리면 조준경 그림자가 늦게 따라오게 한다. 직전 컨트롤 회전을 쓰므로 UpdateWeaponSway보다 먼저 호출
-	void UpdateScopeShadow(float DeltaSeconds);
 	void UpdateWallBlock(float DeltaSeconds);
 	// 벽에 막혀 총이 내려가기 시작했는지. 이 동안은 조준과 질주를 할 수 없다
 	bool IsWallBlocked() const { return WallBlockAlpha >= 0.1f; }
@@ -448,14 +404,8 @@ private:
 	void FireAfterRaise();
 	// 공중 탄퍼짐 비율
 	void UpdateAirSpread(float DeltaSeconds);
-	void UpdateWeaponKick(float DeltaSeconds);
+	// 1인칭 팔 (조준 정렬 + 흔들림·킥)
 	void UpdateFirstPersonArms(float AimBlend);
-	// 접안렌즈를 1인칭 FOV로 화면에 투영해 ScopeLensParameters에 넣는다. 팔·총 위치가 정해진 뒤에 호출(조준경이 없으면 조준 정도 0)
-	void UpdateScopeLensMask(float AimBlend);
-	// 조준경에 보이는 원의 크기·경계(Objective)와 시선을 돌려 밀리는 양(Shadow)을 정한다. Objective의 RG에는 앞 렌즈의 화면 위치를 넣어 부른다
-	void ComputeScopeShadow(const FLinearColor& Lens, float EyepieceDistance, FLinearColor& Objective, FLinearColor& Shadow) const;
-	// 렌즈 속 복제 총을 앞 렌즈에서 본 모습으로: 앞 렌즈를 눈 위치에, 조준경 축을 레티클 중심 방향에 맞춘다(흔들림·킥이 있어도 가늠쇠가 레티클에 대해 제자리). 팔·총 위치가 정해진 뒤에 호출
-	void UpdateLensWeaponView();
 	// 탄 수를 화면 디버그 글자로 보여 준다
 	void ShowAmmoDebugText() const;
 	FTransform GetSightAlignedArmsTransform(float AimBlend) const;
@@ -472,9 +422,6 @@ private:
 
 	// 조준 진행도(0~1, 선형). 총의 AimDownSightsTime 동안 변한다
 	float AimAlpha = 0.f;
-
-	// 지금 화면에 보이는 조준경 배율. 휠로 바꾼 배율(AHuntWeapon::GetMagnification)을 따라간다
-	float ViewMagnification = 1.f;
 
 	// 공중 탄퍼짐 비율(0 = 땅, 1 = 공중). AirSpreadInterpSpeed로 따라간다
 	float AirSpreadAlpha = 0.f;
@@ -529,36 +476,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UHuntInteractableComponent> FocusedInteractable;
 
-	// 카메라 포스트프로세스에 붙인 레티클 머티리얼 인스턴스
-	UPROPERTY(Transient)
-	TObjectPtr<class UMaterialInstanceDynamic> ScopeReticleInstance;
-
-	// 총 킥(카메라 기준). 목표는 매 발 더해지고 0으로 돌아가며, 현재 값이 목표를 빠르게 따라간다
-	FVector KickTargetLocation = FVector::ZeroVector;
-	FRotator KickTargetRotation = FRotator::ZeroRotator;
-	FVector KickLocation = FVector::ZeroVector;
-	FRotator KickRotation = FRotator::ZeroRotator;
-
-	// 카메라 펀치(위로, 도). 목표는 매 발 더해지고 0으로 줄어들며, 현재 각도가 스프링으로 목표를 따라간다
-	float PunchTargetPitch = 0.f;
-	float PunchPitch = 0.f;
-	float PunchPitchVelocity = 0.f;
-
-	// 현재 무기 흔들림(카메라 기준 회전)과 회전 속도 계산용 직전 컨트롤 회전
-	FRotator WeaponSway = FRotator::ZeroRotator;
-	FRotator PrevControlRotation = FRotator::ZeroRotator;
-
-	// 이번 프레임에 조준선에 적용한 반동(되돌린 몫 포함). 조준경 그림자가 직접 돌린 시선에만 반응하게 뺀다
-	FRotator AppliedRecoil = FRotator::ZeroRotator;
-	// 조준경에 보이는 원이 밀린 정도(X 오른쪽, Y 위, 평소 렌즈 반지름 = 1). 배율별 민감도를 곱하기 전
-	FVector2D ScopeShadowShift = FVector2D::ZeroVector;
-	FVector2D ScopeShadowShiftVelocity = FVector2D::ZeroVector;
-
 	float DefaultFOV = 90.f;
 	// BP 카메라의 First Person Scale(벽 뚫림 방지용). 조준하면 1로 보간한다
 	float DefaultFirstPersonScale = 1.f;
-
-	// 아직 조준선에 적용하지 않은 반동과, 사격을 멈추면 되돌릴 반동
-	FRotator PendingRecoil = FRotator::ZeroRotator;
-	FRotator RecoilToRecover = FRotator::ZeroRotator;
 };

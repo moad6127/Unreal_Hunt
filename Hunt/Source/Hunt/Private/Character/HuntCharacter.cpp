@@ -2,6 +2,8 @@
 
 
 #include "Character/HuntCharacter.h"
+#include "Character/HuntScopeViewComponent.h"
+#include "Character/HuntWeaponMotionComponent.h"
 #include "Hunt/Hunt.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
@@ -12,18 +14,12 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
-#include "Weapon/Attachment/OpticAttachmentDefinition.h"
-#include "Kismet/KismetMaterialLibrary.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Weapon/WeaponDefinition.h"
 #include "Interaction/HuntInteractableComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
 #include "TimerManager.h"
 #include "Engine/Engine.h"
-
-// 카메라 펀치 켜고 끄기·크기 비교용. 화면 흔들림 옵션을 만들면 그 값으로 쓴다
-static TAutoConsoleVariable<float> CVarHuntCameraPunch(TEXT("hunt.CameraPunch"), 1.f, TEXT("카메라 펀치 크기 배율(0 = 끔, 1 = 기본)"));
 
 AHuntCharacter::AHuntCharacter()
 {
@@ -36,6 +32,8 @@ AHuntCharacter::AHuntCharacter()
 	CreateFirstPersonArms();
 	CreateFirstPersonLegs();
 	SetupMovement();
+	WeaponMotion = CreateDefaultSubobject<UHuntWeaponMotionComponent>(TEXT("WeaponMotion"));
+	ScopeView = CreateDefaultSubobject<UHuntScopeViewComponent>(TEXT("ScopeView"));
 }
 
 void AHuntCharacter::SetupBodyMesh()
@@ -132,11 +130,6 @@ void AHuntCharacter::BeginPlay()
 	AddTickPrerequisiteComponent(FirstPersonArms);
 	DefaultFOV = FirstPersonCamera->FieldOfView;
 	DefaultFirstPersonScale = FirstPersonCamera->FirstPersonScale;
-	if (ScopeReticleMaterial)
-	{
-		ScopeReticleInstance = UMaterialInstanceDynamic::Create(ScopeReticleMaterial, this);
-		FirstPersonCamera->PostProcessSettings.AddBlendable(ScopeReticleInstance, 1.f);
-	}
 
 	if (DefaultWeapon)
 	{
@@ -180,9 +173,9 @@ bool AHuntCharacter::ApplyLoadout(const FHuntWeaponLoadout& NewLoadout)
 	// 오른손 기준점(Socket_Grip)이 총몸·권총 손잡이에 있을 수 있어 부품을 단 뒤 손 자리를 맞춘다. 전신 총의 대기 손 자리도 여기서 0으로 돌아간다
 	AttachFirstPersonWeapon();
 	AttachBodyWeapon();
-	SetupLensWeapon();
+	ScopeView->SetupLensWeapon();
 	ResetSlings();
-	ApplyScopeReticle();
+	ScopeView->ApplyScopeReticle();
 	UpdateWeaponVisibility();
 	LinkWeaponAnimLayers();
 	return true;
@@ -370,27 +363,6 @@ void AHuntCharacter::ResetSlings()
 	}
 }
 
-void AHuntCharacter::SetupLensWeapon()
-{
-	// 1인칭 총에 붙여 같이 움직인다(앞 렌즈 시점·조준경 축 보정은 UpdateLensWeaponView). 1인칭이 아닌 보통 물체라 세상 FOV로 그려져,
-	// 렌즈로 본 것처럼 배율만큼 확대되고 고배율에서는 총열이 렌즈 원 밖으로 벗어난다
-	LensWeapon->AttachToComponent(EquippedWeapon->GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-
-	// 조준경 자체는 렌즈 안을 가리므로, 끈은 버클이 렌즈 아래쪽에 걸려 보이므로 그리지 않는다
-	const UStaticMeshComponent* Optic = LensWeapon->GetAttachments()->FindAttachmentSocketMesh(EHuntAttachmentSlot::Optic, SightSocketName);
-	TInlineComponentArray<UPrimitiveComponent*> Primitives(LensWeapon);
-	for (UPrimitiveComponent* Primitive : Primitives)
-	{
-		// MF_ScopeLensMask: Custom Primitive Data 0 = 1이면 1인칭 총이 잘리는 렌즈 원 안만 남긴다
-		Primitive->SetCustomPrimitiveDataFloat(0, 1.f);
-		Primitive->SetOnlyOwnerSee(true);
-		Primitive->SetCastShadow(false);
-		Primitive->SetAffectDistanceFieldLighting(false);
-		Primitive->SetVisibleInRayTracing(false);
-		Primitive->SetVisibility(Primitive != Optic && Primitive != LensWeapon->GetSling());
-	}
-}
-
 void AHuntCharacter::SetBodyWeaponRelaxedGrip(float RelaxedHandAlpha)
 {
 	BodyWeapon->GetRootComponent()->SetRelativeTransform(GetBodyWeaponGrip(RelaxedHandAlpha));
@@ -564,18 +536,13 @@ void AHuntCharacter::Tick(float DeltaSeconds)
 	UpdateInteractFocus();
 	UpdateStance(DeltaSeconds);
 	FireAfterRaise();
-	ApplyRecoil(DeltaSeconds);
+	WeaponMotion->Update(DeltaSeconds);
 
 	const float AimBlend = GetAimBlend();
-	UpdateViewMagnification(DeltaSeconds);
+	ScopeView->UpdateViewMagnification(DeltaSeconds);
 	UpdateCameraView(AimBlend);
-	UpdateCameraPunch(DeltaSeconds);
-	UpdateScopeShadow(DeltaSeconds);
-	UpdateWeaponSway(DeltaSeconds);
-	UpdateWeaponKick(DeltaSeconds);
 	UpdateFirstPersonArms(AimBlend);
-	UpdateScopeLensMask(AimBlend);
-	UpdateLensWeaponView();
+	ScopeView->UpdateLensView(DeltaSeconds, AimBlend);
 	ShowAmmoDebugText();
 }
 
@@ -760,101 +727,18 @@ float AHuntCharacter::GetAimDownSightsTime() const
 	return GetWeaponDefinition()->AimDownSightsTime * EquippedWeapon->GetAttachments()->ComputeFinalStats().AimDownSightsTime;
 }
 
-void AHuntCharacter::ApplyRecoil(float DeltaSeconds)
-{
-	if (!Controller)
-	{
-		return;
-	}
-
-	// 반동: 남은 반동을 RecoilSmoothTime에 걸쳐 조준선에 더하고, 다 적용됐고 연사 중이 아니면 되돌릴 몫을 천천히 뺀다
-	const FRotator KickStep = ConsumePendingRecoil(DeltaSeconds);
-	const FRotator RecoverStep = ConsumeRecoilRecovery(DeltaSeconds);
-	AppliedRecoil = KickStep - RecoverStep;
-	if (!AppliedRecoil.IsZero())
-	{
-		Controller->SetControlRotation(Controller->GetControlRotation() + AppliedRecoil);
-	}
-}
-
-FRotator AHuntCharacter::ConsumePendingRecoil(float DeltaSeconds)
-{
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	const float SmoothTime = Definition ? Definition->RecoilSmoothTime : 0.f;
-	const FRotator KickStep = SmoothTime > 0.f ? PendingRecoil * FMath::Min(1.f, DeltaSeconds / SmoothTime) : PendingRecoil;
-	PendingRecoil -= KickStep;
-	return KickStep;
-}
-
-FRotator AHuntCharacter::ConsumeRecoilRecovery(float DeltaSeconds)
-{
-	// 사격을 멈춘 뒤 반동이 원래 조준점으로 돌아오는 속도. 높을수록 빨리 돌아온다
-	constexpr float RecoilRecoverySpeed = 6.f;
-
-	if (!PendingRecoil.IsNearlyZero(0.01f) || (EquippedWeapon && EquippedWeapon->IsAutoFiring()))
-	{
-		return FRotator::ZeroRotator;
-	}
-
-	const FRotator RecoverStep = RecoilToRecover * FMath::Min(1.f, DeltaSeconds * RecoilRecoverySpeed);
-	RecoilToRecover -= RecoverStep;
-	return RecoverStep;
-}
-
-void AHuntCharacter::UpdateViewMagnification(float DeltaSeconds)
-{
-	// 휠로 배율을 바꿨을 때 화면이 따라가는 속도. 높을수록 빨리 바뀐다
-	constexpr float MagnificationInterpSpeed = 15.f;
-
-	if (!EquippedWeapon)
-	{
-		return;
-	}
-	// 조준하지 않는 동안에는 바로 맞춰 둬서, 조준을 시작할 때 배율이 움직이지 않는다
-	// 로그로 보간해 올릴 때와 내릴 때 빠르기가 같게 느껴진다
-	const float Target = EquippedWeapon->GetMagnification();
-	ViewMagnification = AimAlpha > 0.f
-		? FMath::Exp(FMath::FInterpTo(FMath::Loge(ViewMagnification), FMath::Loge(Target), DeltaSeconds, MagnificationInterpSpeed))
-		: Target;
-}
-
 void AHuntCharacter::UpdateCameraView(float AimBlend)
 {
 	FirstPersonCamera->SetRelativeLocation(HeadCameraLocation);
-	FirstPersonCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, GetAimFOV(), AimBlend));
-	FirstPersonCamera->SetFirstPersonFieldOfView(FMath::Lerp(DefaultFOV, GetAimFirstPersonFOV(), AimBlend));
+	FirstPersonCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, ScopeView->GetAimFOV(), AimBlend));
+	FirstPersonCamera->SetFirstPersonFieldOfView(FMath::Lerp(DefaultFOV, ScopeView->GetAimFirstPersonFOV(), AimBlend));
 	// Scale은 카메라 중심으로 눌러 그려 화면 모양은 같고 깊이만 바뀐다. 0.4면 근평면(2)이 총 기준 5cm다.
 	// 근평면 5일 때 조준 중 접안렌즈(눈 거리 9cm)가 잘려 조준 중에는 1로 둔다(벽 앞에서는 WallBlock이 조준을 막아 벽 뚫림이 없다)
 	FirstPersonCamera->SetFirstPersonScale(FMath::Lerp(DefaultFirstPersonScale, 1.f, AimBlend));
-}
 
-void AHuntCharacter::UpdateCameraPunch(float DeltaSeconds)
-{
-	// 펀치 곡선은 (각속도 × 시간)이 2일 때 최고점, 이 값일 때 최고점의 10%로 줄어든다
-	constexpr float SettleAngle = 6.7f;
-	// 총이 없을 때(남은 펀치를 마저 되돌릴 때) 쓰는 시간(초)
-	constexpr float UnarmedDuration = 0.1f;
-
-	// 줄어드는 목표를 스프링이 따라가서 첫 프레임에 확 튀지 않고 부드럽게 출발해 올라간다. 감쇠 1(임계 감쇠): 떨지 않고 한 번에 돌아온다
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	const float AngularSpeed = SettleAngle / (Definition ? Definition->PunchDuration : UnarmedDuration);
-	// 목표를 스프링 앞뒤로 반씩 줄여 프레임 속도가 달라도 최고점이 거의 같게 한다
-	const float HalfStepDecay = FMath::Exp(-AngularSpeed * DeltaSeconds * 0.5f);
-	PunchTargetPitch *= HalfStepDecay;
-	FMath::SpringDamper(PunchPitch, PunchPitchVelocity, PunchTargetPitch, 0.f, DeltaSeconds, AngularSpeed / UE_TWO_PI, 1.f);
-	PunchTargetPitch *= HalfStepDecay;
-
-	// 그려지는 시점에만 더한다(카메라 컴포넌트·컨트롤 회전은 그대로): 총과 가늠자는 계속 실제 조준점을 가리킨다
+	// 카메라 펀치는 그려지는 시점에만 더한다(카메라 컴포넌트·컨트롤 회전은 그대로): 총과 가늠자는 계속 실제 조준점을 가리킨다
 	FirstPersonCamera->ClearAdditiveOffset();
-	FirstPersonCamera->AddAdditiveOffset(FTransform(FRotator(PunchPitch * GetZoomScale(), 0.f, 0.f)), 0.f);
-}
-
-FTransform AHuntCharacter::GetViewTransform() const
-{
-	FTransform Offset;
-	float FOVOffset;
-	FirstPersonCamera->GetAdditiveOffset(Offset, FOVOffset);
-	return Offset * FirstPersonCamera->GetComponentTransform();
+	FirstPersonCamera->AddAdditiveOffset(FTransform(FRotator(WeaponMotion->GetPunchPitch() * GetZoomScale(), 0.f, 0.f)), 0.f);
 }
 
 float AHuntCharacter::GetZoomScale() const
@@ -868,72 +752,6 @@ float AHuntCharacter::GetTanHalfVerticalFOV(float FOV) const
 	return FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) / FirstPersonCamera->AspectRatio;
 }
 
-float AHuntCharacter::GetScreenPerCm(float Distance) const
-{
-	return 1.f / (Distance * GetTanHalfVerticalFOV(FirstPersonCamera->FirstPersonFieldOfView));
-}
-
-void AHuntCharacter::UpdateWeaponSway(float DeltaSeconds)
-{
-	// 무기 흔들림: 시선 회전 속도(도/초)에 곱해 총을 반대로 기울이는 비율
-	constexpr float SwayAmount = 0.02f;
-	// 흔들림 최대 각도(도)
-	constexpr float MaxSwayAngle = 10.f;
-	// 흔들림이 목표를 따라가고 제자리로 돌아오는 속도. 낮을수록 총이 늦게 따라온다
-	constexpr float SwayInterpSpeed = 8.f;
-
-	// 무기 흔들림: 시선을 돌린 반대 방향으로 총을 기울였다가 보간으로 제자리로 돌린다
-	const FRotator ControlRotation = GetControlRotation();
-	if (DeltaSeconds > 0.f)
-	{
-		const FRotator LookSpeed = (ControlRotation - PrevControlRotation).GetNormalized() * (1.f / DeltaSeconds);
-		const float TargetPitch = FMath::Clamp(-LookSpeed.Pitch * SwayAmount, -MaxSwayAngle, MaxSwayAngle);
-		const float TargetYaw = FMath::Clamp(-LookSpeed.Yaw * SwayAmount, -MaxSwayAngle, MaxSwayAngle);
-		// 좌우로 돌릴 때 살짝 기울여 무게감을 준다
-		WeaponSway = FMath::RInterpTo(WeaponSway, FRotator(TargetPitch, TargetYaw, TargetYaw * 0.5f), DeltaSeconds, SwayInterpSpeed);
-	}
-	PrevControlRotation = ControlRotation;
-}
-
-void AHuntCharacter::UpdateScopeShadow(float DeltaSeconds)
-{
-	// 화면이 1초에 세로 절반만큼 움직일 때 보이는 원이 밀리는 정도(평소 렌즈 반지름 = 1)
-	constexpr float ShiftPerScreenSpeed = 0.045f;
-	// 보이는 원이 밀리는 한도(평소 렌즈 반지름 = 1)
-	constexpr float MaxShift = 0.3f;
-	// 밀리고 돌아오는 스프링의 각속도(라디안/초). 낮을수록 묵직하다. 5면 멈춘 뒤 약 0.8초에 거의 돌아오고, 좌우로 짧게 흔드는 움직임에는 거의 반응하지 않는다
-	constexpr float ShiftAngularSpeed = 5.f;
-
-	if (DeltaSeconds <= 0.f)
-	{
-		return;
-	}
-
-	// 회전 각도가 아니라 화면이 움직인 속도로 잰다. 고배율은 감도가 낮아 회전 각도가 작지만 화면은 똑같이 빨리 움직인다
-	const FRotator Look = (GetControlRotation() - PrevControlRotation - AppliedRecoil).GetNormalized();
-	const float TanHalfVertical = GetTanHalfVerticalFOV(FirstPersonCamera->FieldOfView);
-	const FVector2D ScreenSpeed = FVector2D(FMath::DegreesToRadians(Look.Yaw), FMath::DegreesToRadians(Look.Pitch)) / (TanHalfVertical * DeltaSeconds);
-
-	// 총 흔들림처럼 돌린 반대쪽으로 밀린다
-	const FVector2D Target = (ScreenSpeed * -ShiftPerScreenSpeed).GetClampedToMaxSize(MaxShift);
-	// 감쇠 1(임계 감쇠): 방향을 바꿔도 속도가 부드럽게 이어지고, 떨지 않고 한 번에 돌아온다
-	FMath::SpringDamper(ScopeShadowShift, ScopeShadowShiftVelocity, Target, FVector2D::ZeroVector, DeltaSeconds, ShiftAngularSpeed / UE_TWO_PI, 1.f);
-}
-
-void AHuntCharacter::UpdateWeaponKick(float DeltaSeconds)
-{
-	// 총 킥이 목표 위치로 튀어 나가는 속도. 높을수록 한 발이 날카롭게 튄다
-	constexpr float KickSnapSpeed = 30.f;
-
-	// 목표는 KickRecoverySpeed로 0으로 돌아가고, 현재 값은 KickSnapSpeed로 목표를 빠르게 따라간다
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	const float KickRecoverySpeed = Definition ? Definition->KickRecoverySpeed : 0.f;
-	KickTargetLocation = FMath::VInterpTo(KickTargetLocation, FVector::ZeroVector, DeltaSeconds, KickRecoverySpeed);
-	KickTargetRotation = FMath::RInterpTo(KickTargetRotation, FRotator::ZeroRotator, DeltaSeconds, KickRecoverySpeed);
-	KickLocation = FMath::VInterpTo(KickLocation, KickTargetLocation, DeltaSeconds, KickSnapSpeed);
-	KickRotation = FMath::RInterpTo(KickRotation, KickTargetRotation, DeltaSeconds, KickSnapSpeed);
-}
-
 void AHuntCharacter::UpdateFirstPersonArms(float AimBlend)
 {
 	// 완전 조준 시 흔들림 비율 (가늠자가 화면 중앙에서 크게 벗어나지 않게)
@@ -945,15 +763,15 @@ void AHuntCharacter::UpdateFirstPersonArms(float AimBlend)
 
 	// 총(ik_hand_gun)을 중심으로 돌려 총이 화면을 가로지르지 않고 제자리에서 기울게 한다. 조준 정렬 뒤에 적용
 	const FVector Pivot = ArmsWorldToCamera(ArmsToCamera, FirstPersonArms->GetSocketLocation(WeaponBoneName));
-	const FRotator Sway = WeaponSway * FMath::Lerp(1.f, AimSwayScale, AimBlend);
+	const FRotator Sway = WeaponMotion->GetSway() * FMath::Lerp(1.f, AimSwayScale, AimBlend);
 
 	// 총 킥: 조준 정렬 뒤에 더해야 정렬이 킥을 지우지 않는다
 	const UWeaponDefinition* Definition = GetWeaponDefinition();
 	const float KickScale = Definition ? FMath::Lerp(1.f, Definition->AimKickScale, AimBlend) : 1.f;
 
-	ArmsToCamera = ArmsToCamera * FTransform(-Pivot) * FTransform(Sway + KickRotation * KickScale) * FTransform(Pivot);
-	FVector Kick = KickLocation;
-	if (GetEquippedOpticMesh())
+	ArmsToCamera = ArmsToCamera * FTransform(-Pivot) * FTransform(Sway + WeaponMotion->GetKickRotation() * KickScale) * FTransform(Pivot);
+	FVector Kick = WeaponMotion->GetKickLocation();
+	if (ScopeView->GetEquippedOpticMesh())
 	{
 		// 한도에 가까울수록 덜 밀린다. 딱 자르면 연사 중 한도에 붙어 한 발 한 발의 킥이 사라진다
 		const float LimitedBack = -ScopeKickLimit * (1.f - FMath::Exp(Kick.X / ScopeKickLimit));
@@ -963,168 +781,6 @@ void AHuntCharacter::UpdateFirstPersonArms(float AimBlend)
 	FirstPersonArms->SetRelativeTransform(ArmsToCamera);
 }
 
-void AHuntCharacter::UpdateScopeLensMask(float AimBlend)
-{
-	// ScopeLensParameters MPC의 벡터 파라미터 이름
-	static const FName ScopeLensParameterName(TEXT("ScopeLens"));
-	static const FName ScopeObjectiveParameterName(TEXT("ScopeObjective"));
-	static const FName ScopeShadowParameterName(TEXT("ScopeShadow"));
-
-	if (!ScopeLensParameters)
-	{
-		return;
-	}
-
-	// 조준경이 없으면 조준 정도 0: 머티리얼이 아무것도 자르지 않는다
-	FLinearColor Lens(0.f, 0.f, 0.f, 0.f);
-	FLinearColor Objective(0.f, 0.f, 0.f, 0.f);
-	FLinearColor Shadow(0.f, 0.f, 0.f, 0.f);
-	const UStaticMeshComponent* OpticMesh = GetEquippedOpticMesh();
-	if (OpticMesh)
-	{
-		// 카메라 기준(X 앞, Y 오른쪽, Z 위). 1인칭 Scale은 카메라 쪽으로 누르기만 해서 화면 위치는 같다
-		const FTransform CameraTransform = GetViewTransform();
-		const FVector Eyepiece = CameraTransform.InverseTransformPosition(OpticMesh->GetSocketLocation(SightSocketName));
-		const FVector ObjectiveInCamera = CameraTransform.InverseTransformPosition(GetScopeObjectiveLocation(*OpticMesh));
-		if (Eyepiece.X > KINDA_SMALL_NUMBER && ObjectiveInCamera.X > KINDA_SMALL_NUMBER)
-		{
-			// 화면 중앙 원점, 화면 세로 절반 = 1인 단위. 가로 비율은 머티리얼이 ViewSize로 맞춘다
-			const float CmToHalfHeight = GetScreenPerCm(Eyepiece.X);
-			Lens = FLinearColor(Eyepiece.Y * CmToHalfHeight, Eyepiece.Z * CmToHalfHeight, EquippedWeapon->GetOptic()->EyepieceRadius * CmToHalfHeight, AimBlend);
-			const float ObjectiveCmToHalfHeight = GetScreenPerCm(ObjectiveInCamera.X);
-			Objective = FLinearColor(ObjectiveInCamera.Y * ObjectiveCmToHalfHeight, ObjectiveInCamera.Z * ObjectiveCmToHalfHeight, 0.f, 0.f);
-			ComputeScopeShadow(Lens, Eyepiece.X, Objective, Shadow);
-		}
-	}
-	UKismetMaterialLibrary::SetVectorParameterValue(this, ScopeLensParameters, ScopeLensParameterName, Lens);
-	// M_ScopeReticle 스코프 섀도: 밝은 원(기준 반지름 B, 경계의 흐린 폭 A)이 앞 렌즈 쪽(RG)으로 간다
-	UKismetMaterialLibrary::SetVectorParameterValue(this, ScopeLensParameters, ScopeObjectiveParameterName, Objective);
-	// 시선을 돌려 밝은 원이 밀리는 양(RG)
-	UKismetMaterialLibrary::SetVectorParameterValue(this, ScopeLensParameters, ScopeShadowParameterName, Shadow);
-}
-
-void AHuntCharacter::ComputeScopeShadow(const FLinearColor& Lens, float EyepieceDistance, FLinearColor& Objective, FLinearColor& Shadow) const
-{
-	// 눈에 들어오는 빛줄기의 지름(mm, 앞 렌즈 지름 ÷ 배율)이 이보다 작으면 그림자가 가장 예민하다
-	constexpr float SharpExitPupil = 2.5f;
-	// 그림자 경계의 흐린 폭(보이는 원 반지름 = 1). 저배율은 흐리고 고배율은 또렷하다
-	constexpr float BlurryShadowWidth = 0.2f;
-	constexpr float SharpShadowWidth = 0.08f;
-
-	const UOpticAttachmentDefinition* Optic = EquippedWeapon->GetOptic();
-	// 접안렌즈가 정해진 눈 거리보다 가까워지면(발사 킥) 렌즈가 커지는 만큼 다는 아니고 제곱근만큼 보이는 원도 넓어진다. 나머지는 검은 링이 된다
-	// B는 기준 크기다. M_ScopeReticle이 이보다 12% 작게 그려 평소에도 검은 테두리가 보인다
-	Objective.B = Optic->EyepieceRadius * GetScreenPerCm(FMath::Max(EyepieceDistance, ScopeEyeRelief))
-		* FMath::Sqrt(FMath::Max(1.f, ScopeEyeRelief / EyepieceDistance));
-	// 배율이 높을수록 빛줄기가 좁아 눈이 조금만 벗어나도 그림자가 진다. 제곱근은 저배율에서도 움직임이 조금은 보이게 차이를 줄인 것
-	const float ExitPupil = Optic->ObjectiveDiameter / ViewMagnification;
-	const float ShadowSensitivity = FMath::Min(1.f, FMath::Sqrt(SharpExitPupil / ExitPupil));
-	// 시선을 돌리면 보이는 원이 크기 그대로 돌린 쪽의 반대로 밀려, 돌린 쪽 테두리가 초승달처럼 두꺼워진다
-	Shadow.R = ScopeShadowShift.X * ShadowSensitivity * Objective.B;
-	Shadow.G = ScopeShadowShift.Y * ShadowSensitivity * Objective.B;
-	// 조준 중 총이 기울어 밀리는 원(발사 킥)은 렌즈 안에 들어오는 곳까지만 움직여 동그랗게 둔다
-	// 조준을 시작하고 풀 때는 총이 기운 만큼 그대로 밀어 달 모양으로 열리고 닫힌다
-	const FVector2D TiltOffset(Objective.R - Lens.R, Objective.G - Lens.G);
-	const FVector2D ShownOffset = FMath::Lerp(TiltOffset, TiltOffset.GetClampedToMaxSize(Lens.B - Objective.B), Lens.A);
-	Objective.R = Lens.R + ShownOffset.X;
-	Objective.G = Lens.G + ShownOffset.Y;
-	Objective.A = FMath::Lerp(BlurryShadowWidth, SharpShadowWidth, ShadowSensitivity);
-}
-
-void AHuntCharacter::ApplyScopeReticle()
-{
-	// ScopeReticleMaterial의 레티클 텍스처 파라미터 이름
-	static const FName ScopeReticleTextureName(TEXT("ReticleTexture"));
-	static const FName ReticleRadiusMilName(TEXT("ReticleRadiusMil"));
-
-	if (!ScopeReticleInstance)
-	{
-		return;
-	}
-	// 이전 조준경 레티클이 남지 않게 머티리얼 기본값으로 되돌린 뒤 넣는다
-	ScopeReticleInstance->ClearParameterValues();
-	const UOpticAttachmentDefinition* Optic = EquippedWeapon->GetOptic();
-	if (Optic && Optic->Reticle)
-	{
-		ScopeReticleInstance->SetTextureParameterValue(ScopeReticleTextureName, Optic->Reticle);
-		ScopeReticleInstance->SetScalarParameterValue(ReticleRadiusMilName, Optic->ReticleRadiusMil);
-	}
-}
-
-void AHuntCharacter::UpdateLensWeaponView()
-{
-	if (!LensWeapon)
-	{
-		return;
-	}
-
-	const FTransform WeaponTransform = EquippedWeapon->GetMesh()->GetComponentTransform();
-	const UStaticMeshComponent* OpticMesh = GetEquippedOpticMesh();
-	if (!OpticMesh)
-	{
-		LensWeapon->SetActorLocationAndRotation(WeaponTransform.GetLocation(), WeaponTransform.GetRotation());
-		return;
-	}
-
-	// 실제로는 가늠쇠·총열이 조준경과 한 몸이라 흔들림·킥과 상관없이 레티클에 대해 제자리다.
-	// 레티클 중심 = 접안렌즈의 화면 위치(UpdateScopeLensMask와 같은 1인칭 FOV 투영). 복제 총은 세상 FOV로 그려지므로 그 화면 위치를 세상 FOV의 방향으로 바꾼다
-	const FTransform Camera = GetViewTransform();
-	const FVector Eyepiece = Camera.InverseTransformPosition(OpticMesh->GetSocketLocation(SightSocketName));
-	FVector ReticleDirection = FVector::ForwardVector;
-	if (Eyepiece.X > KINDA_SMALL_NUMBER)
-	{
-		const float ScreenPerCm = GetScreenPerCm(Eyepiece.X);
-		const float WorldTanHalfVertical = GetTanHalfVerticalFOV(FirstPersonCamera->FieldOfView);
-		ReticleDirection = FVector(1.f, Eyepiece.Y * ScreenPerCm * WorldTanHalfVertical, Eyepiece.Z * ScreenPerCm * WorldTanHalfVertical);
-	}
-
-	// 조준경 축(메시 +Y 앞, +Z 위)을 레티클 방향·카메라 위로 돌리는 회전. 흔들림·킥으로 기운 만큼을 되돌린다
-	const FQuat OpticRotation = OpticMesh->GetComponentQuat();
-	const FQuat ScopeAxes = FRotationMatrix::MakeFromXZ(OpticRotation.GetAxisY(), OpticRotation.GetAxisZ()).ToQuat();
-	const FQuat ReticleAxes = FRotationMatrix::MakeFromXZ(Camera.TransformVectorNoScale(ReticleDirection), Camera.GetUnitAxis(EAxis::Z)).ToQuat();
-	const FQuat Correction = ReticleAxes * ScopeAxes.Inverse();
-
-	// 실제 조준경은 앞 렌즈로 들어온 상만 보인다. 앞 렌즈를 눈(카메라) 위치에 두면
-	// 앞 렌즈 뒤의 레일·리시버·가늠쇠 받침은 카메라 뒤(근평면 밖)로 가고, 앞 렌즈보다 앞의 총열·가늠쇠·총구만 렌즈 아래에 남는다
-	const FVector Objective = GetScopeObjectiveLocation(*OpticMesh);
-	LensWeapon->SetActorLocationAndRotation(Camera.GetLocation() + Correction.RotateVector(WeaponTransform.GetLocation() - Objective),
-		Correction * WeaponTransform.GetRotation());
-}
-
-const UStaticMeshComponent* AHuntCharacter::GetEquippedOpticMesh() const
-{
-	return EquippedWeapon && EquippedWeapon->GetOptic() ? EquippedWeapon->GetAttachments()->FindAttachmentSocketMesh(EHuntAttachmentSlot::Optic, SightSocketName) : nullptr;
-}
-
-FVector AHuntCharacter::GetScopeObjectiveLocation(const UStaticMeshComponent& OpticMesh)
-{
-	FVector Local = OpticMesh.GetSocketTransform(SightSocketName, RTS_Component).GetLocation();
-	Local.Y = OpticMesh.GetStaticMesh()->GetBoundingBox().Max.Y;
-	return OpticMesh.GetComponentTransform().TransformPosition(Local);
-}
-
-float AHuntCharacter::GetAimFOV() const
-{
-	if (!GetEquippedOpticMesh())
-	{
-		return AimFOV;
-	}
-	// 렌즈 원(화면 반지름 ScopeLensScreenRadius) 가장자리가 실제 시야의 반각을 보이게: tan(세로 반각) × 렌즈 반지름 = 시야 절반 / 100m. FOV는 MaintainYFOV라 가로 값으로 돌려준다
-	const float TanHalfVertical = (EquippedWeapon->GetOptic()->GetFieldOfViewAt100m(ViewMagnification) * 0.5f / 100.f) / ScopeLensScreenRadius;
-	return FMath::RadiansToDegrees(2.f * FMath::Atan(TanHalfVertical * FirstPersonCamera->AspectRatio));
-}
-
-float AHuntCharacter::GetAimFirstPersonFOV() const
-{
-	if (!GetEquippedOpticMesh())
-	{
-		return AimFOV;
-	}
-	// 조준 정렬이 접안렌즈를 눈 거리 ScopeEyeRelief에 두므로, 그 거리에서 렌즈가 화면 반지름 ScopeLensScreenRadius가 되는 FOV
-	const float TanHalfVertical = EquippedWeapon->GetOptic()->EyepieceRadius / (ScopeEyeRelief * ScopeLensScreenRadius);
-	return FMath::RadiansToDegrees(2.f * FMath::Atan(TanHalfVertical * FirstPersonCamera->AspectRatio));
-}
-
 FTransform AHuntCharacter::GetSightAlignedArmsTransform(float AimBlend) const
 {
 	// 조준 정렬: 팔 자세는 애니메이션 그대로 두고 팔 전체를 옮겨 가늠자를 시선 축(카메라 X축) 위에 둔다
@@ -1132,13 +788,13 @@ FTransform AHuntCharacter::GetSightAlignedArmsTransform(float AimBlend) const
 	FTransform ArmsToCamera = ArmsBaseTransform;
 	const USkeletalMeshComponent* WeaponMesh = EquippedWeapon ? EquippedWeapon->GetMesh() : nullptr;
 	// 조준경에 Socket_Sight(접안렌즈 광축)가 있으면 조준경, 없으면 총의 가늠자
-	const UStaticMeshComponent* Optic = WeaponMesh ? EquippedWeapon->GetAttachments()->FindAttachmentSocketMesh(EHuntAttachmentSlot::Optic, SightSocketName) : nullptr;
+	const UStaticMeshComponent* Optic = WeaponMesh ? EquippedWeapon->GetAttachments()->FindAttachmentSocketMesh(EHuntAttachmentSlot::Optic, UHuntScopeViewComponent::SightSocketName) : nullptr;
 	const USceneComponent* SightComponent = Optic ? static_cast<const USceneComponent*>(Optic) : WeaponMesh;
-	if (WeaponMesh && SightComponent->DoesSocketExist(SightSocketName) && WeaponMesh->GetAttachParent() == FirstPersonArms)
+	if (WeaponMesh && SightComponent->DoesSocketExist(UHuntScopeViewComponent::SightSocketName) && WeaponMesh->GetAttachParent() == FirstPersonArms)
 	{
-		const FVector SightInCamera = ArmsWorldToCamera(ArmsToCamera, SightComponent->GetSocketLocation(SightSocketName));
+		const FVector SightInCamera = ArmsWorldToCamera(ArmsToCamera, SightComponent->GetSocketLocation(UHuntScopeViewComponent::SightSocketName));
 		// 배율 조준경은 앞뒤도 옮겨 접안렌즈를 눈 거리 ScopeEyeRelief에 둔다: 총마다 레일 위치·자세가 달라도 조준경이 똑같이 보인다
-		const float EyeReliefOffset = GetEquippedOpticMesh() ? ScopeEyeRelief - SightInCamera.X : 0.f;
+		const float EyeReliefOffset = ScopeView->GetEquippedOpticMesh() ? UHuntScopeViewComponent::ScopeEyeRelief - SightInCamera.X : 0.f;
 		ArmsToCamera.AddToTranslation(FVector(EyeReliefOffset, -SightInCamera.Y, -SightInCamera.Z) * AimBlend);
 	}
 	return ArmsToCamera;
@@ -1148,49 +804,6 @@ FVector AHuntCharacter::ArmsWorldToCamera(const FTransform& ArmsToCamera, const 
 {
 	// 월드 위치를 현재 팔 기준으로 바꾼 뒤, 이번 프레임에 둘 팔 위치(ArmsToCamera)로 카메라 기준 위치를 구한다
 	return ArmsToCamera.TransformPosition(FirstPersonArms->GetComponentTransform().InverseTransformPosition(WorldLocation));
-}
-
-void AHuntCharacter::AddRecoil(const FRotator& Kick)
-{
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	PendingRecoil += Kick;
-	RecoilToRecover += Kick * (Definition ? Definition->RecoilRecovery : 0.f);
-}
-
-void AHuntCharacter::AddWeaponKick()
-{
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	if (!Definition)
-	{
-		return;
-	}
-
-	// 카메라 기준: -X = 뒤(얼굴 쪽), Pitch + = 총구 위
-	const FHuntAttachmentStats Stats = EquippedWeapon->GetAttachments()->ComputeFinalStats();
-	const float KickYaw = Definition->KickYaw * Stats.HorizontalRecoil;
-	KickTargetLocation.X -= Definition->KickBack * Stats.VerticalRecoil;
-	KickTargetRotation += FRotator(Definition->KickPitch * Stats.VerticalRecoil, FMath::FRandRange(-KickYaw, KickYaw), 0.f);
-}
-
-void AHuntCharacter::AddCameraPunch()
-{
-	// 매 발 크기를 이 범위에서 무작위로 바꾼다(연사가 기계적으로 느껴지지 않게)
-	constexpr float MinRandomScale = 0.8f;
-	constexpr float MaxRandomScale = 1.2f;
-
-	const UWeaponDefinition* Definition = GetWeaponDefinition();
-	if (!Definition)
-	{
-		return;
-	}
-
-	const FHuntAttachmentStats Stats = EquippedWeapon->GetAttachments()->ComputeFinalStats();
-	const float AimScale = FMath::Lerp(1.f, Definition->AimKickScale, GetAimBlend());
-	const float Scale = CVarHuntCameraPunch.GetValueOnGameThread() * AimScale * FMath::FRandRange(MinRandomScale, MaxRandomScale);
-
-	// 현재 각도의 최고점은 목표에 더한 값의 2/e²배다. DA 값이 곧 최고점이 되게 거꾸로 곱한다
-	constexpr float TargetPerPeak = UE_EULERS_NUMBER * UE_EULERS_NUMBER * 0.5f;
-	PunchTargetPitch += Definition->PunchPitch * Stats.VerticalRecoil * Scale * TargetPerPeak;
 }
 
 void AHuntCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

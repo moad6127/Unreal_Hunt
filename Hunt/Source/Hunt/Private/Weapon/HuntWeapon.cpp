@@ -4,6 +4,7 @@
 #include "Weapon/HuntWeapon.h"
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
+#include "Character/HuntWeaponMotionComponent.h"
 #include "Weapon/Attachment/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/GripAttachmentDefinition.h"
 #include "Weapon/Attachment/MagazineAttachmentDefinition.h"
@@ -651,7 +652,8 @@ void AHuntWeapon::ApplyRecoilToOwner()
 	const FHuntAttachmentStats Stats = Attachments->ComputeFinalStats();
 	const float HorizontalRecoil = Definition->HorizontalRecoil * Stats.HorizontalRecoil;
 	const float Yaw = FMath::FRandRange(-HorizontalRecoil, HorizontalRecoil);
-	Character->AddRecoil(FRotator(Definition->VerticalRecoil * Stats.VerticalRecoil, Yaw, 0.f) * Multiplier);
-	Character->AddWeaponKick();
-	Character->AddCameraPunch();
+	UHuntWeaponMotionComponent* Motion = Character->GetWeaponMotion();
+	Motion->AddRecoil(FRotator(Definition->VerticalRecoil * Stats.VerticalRecoil, Yaw, 0.f) * Multiplier);
+	Motion->AddWeaponKick();
+	Motion->AddCameraPunch();
 }

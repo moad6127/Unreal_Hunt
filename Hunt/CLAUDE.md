@@ -93,11 +93,12 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 - **동작 애님(발사·재장전):** 총 구성 태그로 총몸 DA → 총 DA의 `ActionAnimSets`에서 고른다(`AHuntWeapon::GetActionAnims`). 손잡이 DA는 애님 대신 모양 태그(`Grip.Shape.*`)만 준다.
 - **1인칭 캐릭터 (배그식, 메시 3개, 멀티 대비):** 전신(남에게만 보임, 내 화면엔 그림자), 카메라에 붙은 1인칭 팔(`SKM_Manny_Arms`), 전신을 Leader Pose로 따르는 하체(`SKM_Manny_Legs`). 내 총은 1인칭 팔에, 남의 총은 전신 손에 붙는다. 애님 인스턴스는 전신 `UHuntAnimInstance`, 1인칭 팔 `UHuntFirstPersonAnimInstance`. 상세는 `Docs/CharacterDesign.md`.
 - **총 계열 애님 레이어 (Lyra 방식):** 메인 ABP는 총과 무관한 것만, 총마다 다른 포즈는 레이어(`ALI_HuntWeapon3P`·`ALI_HuntWeaponFP`). 총 DA의 레이어 클래스를 장착 때 연결한다(`AHuntCharacter::LinkWeaponAnimLayers`). 상세는 `Docs/AnimationOverview.md`.
-- **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹, SceneCapture(PIP)는 쓰지 않는다. 실제 시야 기준(`AHuntCharacter::GetAimFOV`, 레티클 mil = 실제 mil). 상세는 `Docs/ScopeDesign.md`.
+- **스코프 배율:** FOV 축소 + 렌즈 머티리얼 마스킹, SceneCapture(PIP)는 쓰지 않는다. 실제 시야 기준(`UHuntScopeViewComponent::GetAimFOV`, 레티클 mil = 실제 mil). 상세는 `Docs/ScopeDesign.md`.
 - **영점 (배그식 각도 고정):** 탄은 총구에서 영점 지점(`AHuntWeapon::GetZeroPoint`)을 향한다. 상세와 남은 일은 `Docs/AttachmentPlan.md`.
 - **총 넣기(맨손):** 구현됨(H, `AHuntCharacter::ToggleHolster`). 총 액터는 유지하고 넣은 상태만 추가(총은 등 소켓, 맨손 애님 레이어). 넣기·꺼내기 동작은 총몸 DA의 `HolsterAnims`·`DrawAnims`, 멜빵끈은 총 DA의 `SlingMesh`라 새 총은 이 칸을 채운다. 총 변경은 허브에서만, 사냥맵에서는 총 한 자루. 상세는 `Docs/HolsterPlan.md`.
 - **사격 연출·완성도 (12-21 계획):** 카메라 펀치는 구현됨(위로만 튐, 기울기·좌우·시야각은 멀미로 금지, `Docs/CameraPunch.md`). 총소리도 구현됨(발사음은 총 DA의 태그, 조작음은 1인칭 애님 노티파이, 확정된 소리는 요청 없이 변경 금지, `Docs/FireSound.md`). 총구 화염도 구현됨(총구 부착물 DA의 `MuzzleFlash`, 비면 총 DA 기본). 탄피 배출·소리도 적용됨(탄피 메시는 총알 DA, 이펙트·배출음은 총 DA). 탄착 이펙트·탄흔·소리와 바닥별 탄피 낙하음도 구현됨(재질마다 `BP_HuntProjectile`의 `Impacts`·`CaseLandSounds` 표, 새 총·총알은 할 일 없음). 나머지는 구현 전: 작업대 피드백은 M3, 숨 흔들림·탄 카메라·혈흔은 M4. 상세는 `Docs/PolishPlan.md`.
 - **벽 앞 총 내리기:** 구현됨(`AHuntCharacter::UpdateWallBlock` → `WallBlockAlpha`). 보강 계획은 `Docs/CharacterDesign.md`.
+- **성능·그래픽 옵션:** 병목은 그래픽 메모리(4GB), 게임 코드는 가볍다. 설정 메뉴에 둘 항목과 측정 방법은 `Docs/GraphicsOptions.md`. 옵션으로 바꿀 값은 `DefaultEngine.ini`가 아니라 `DefaultScalability.ini`에 둔다.
 - **레벨 구조 (11-29 결정):** 허브(사냥 기지) 안에 사격장·작업대(M3)·상점(M5)·사냥터 출발 지점(M4)을 모아 개조 → 시험 사격을 맵 이동 없이 한다. 사냥터는 맵마다 따로(`OpenLevel`), World Partition은 M5 이후. 맵 이동 시 개조 상태는 `GameInstance`(M4) → `SaveGame`(M5).
 
 ## 마일스톤

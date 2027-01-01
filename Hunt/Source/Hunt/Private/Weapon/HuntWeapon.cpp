@@ -155,7 +155,7 @@ bool AHuntWeapon::GetFirstPersonLeftHandGripRotation(FQuat& OutRotation) const
 
 const USceneComponent* AHuntWeapon::GetLeftHandSocketComponent(FName SocketName) const
 {
-	// 손잡이 → 필수 부품(핸드가드) → 총 순서로 이 소켓이 있는 메시를 쓴다
+	// 손잡이 → 틀 부품(핸드가드) → 총 순서로 이 소켓이 있는 메시를 쓴다
 	return Attachments->FindSocketComponent(EHuntAttachmentSlot::Underbarrel, SocketName);
 }
 
@@ -170,7 +170,7 @@ FVector AHuntWeapon::GetRightHandGripOffset() const
 	// 오른손이 권총 손잡이를 쥐는 지점. 모든 총에 같은 규칙(손잡이가 몸통과 만나는 바로 아래, 앞뒤 가운데)으로 둔다
 	static const FName RightHandGripSocketName(TEXT("Socket_Grip"));
 
-	// 권총 손잡이 → 필수 부품(총몸 등) → 총 순서(손잡이가 몸통과 한 덩어리인 총은 몸통 소켓)
+	// 권총 손잡이 → 틀 부품(총몸 등) → 총 순서(손잡이가 몸통과 한 덩어리인 총은 몸통 소켓)
 	const USceneComponent* SocketComponent = FindExistingSocket(EHuntAttachmentSlot::PistolGrip, RightHandGripSocketName);
 	return SocketComponent
 		? Mesh->GetComponentTransform().InverseTransformPosition(SocketComponent->GetSocketLocation(RightHandGripSocketName))
@@ -341,7 +341,8 @@ void AHuntWeapon::EjectCase()
 void AHuntWeapon::Shoot()
 {
 	const APawn* OwnerPawn = GetInstigator();
-	if (!Definition || !Definition->AmmoType || !Definition->AmmoType->ProjectileClass || !OwnerPawn)
+	const UAmmoDefinition* AmmoType = Attachments->GetAmmoType();
+	if (!AmmoType || !AmmoType->ProjectileClass || !OwnerPawn)
 	{
 		return;
 	}
@@ -444,7 +445,7 @@ FVector AHuntWeapon::GetZeroPoint(const FVector& ViewLocation, const FVector& Vi
 
 	// 공기 저항이 없으므로 그 거리까지 떨어지는 양 ½·g·t²만큼 (월드 위쪽으로) 올려 겨누면 탄이 영점에서 조준선을 지난다
 	// 낙차는 모든 총알이 발사체 BP의 기준값과 같다(AHuntProjectile::InitFromAmmo)
-	const UProjectileMovementComponent* Movement = Definition->AmmoType->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();
+	const UProjectileMovementComponent* Movement = Attachments->GetAmmoType()->ProjectileClass->GetDefaultObject<AHuntProjectile>()->GetProjectileMovement();
 	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ() * Movement->ProjectileGravityScale);
 	const float FlightTime = FVector::Dist(MuzzleLocation, ZeroPoint) / Movement->InitialSpeed;
 	return ZeroPoint + FVector::UpVector * (0.5f * Gravity * FlightTime * FlightTime);
@@ -458,7 +459,7 @@ const USceneComponent* AHuntWeapon::FindMuzzle(FName& OutSocketName) const
 	static const FName MuzzleSocketName(TEXT("Socket_Muzzle"));
 
 	// 총구 부착물(소음기 등)에 Socket_Muzzle(부착물 끝)이 있으면 거기서 나간다
-	// 없으면 필수 부품(핸드가드 총열 끝)의 Socket_Muzzle, 그것도 없으면 총 메시 총구 뼈
+	// 없으면 틀 부품(핸드가드 총열 끝)의 Socket_Muzzle, 그것도 없으면 총 메시 총구 뼈
 	const USceneComponent* MuzzleComponent = Attachments->FindSocketComponent(EHuntAttachmentSlot::Muzzle, MuzzleSocketName);
 	OutSocketName = MuzzleComponent != Mesh ? MuzzleSocketName : MuzzleBoneName;
 	return MuzzleComponent;
@@ -501,9 +502,10 @@ void AHuntWeapon::SpawnProjectile(const FVector& Location, const FRotator& Rotat
 {
 	// 발사체는 초기화될 때 InitialSpeed를 한 번만 읽으므로 그 전에 총알 값을 넣는다
 	const FTransform Transform(Rotation, Location);
-	if (AHuntProjectile* Projectile = GetWorld()->SpawnActorDeferred<AHuntProjectile>(Definition->AmmoType->ProjectileClass, Transform, this, GetInstigator(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	const UAmmoDefinition* AmmoType = Attachments->GetAmmoType();
+	if (AHuntProjectile* Projectile = GetWorld()->SpawnActorDeferred<AHuntProjectile>(AmmoType->ProjectileClass, Transform, this, GetInstigator(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
-		Projectile->InitFromAmmo(*Definition->AmmoType);
+		Projectile->InitFromAmmo(*AmmoType);
 		Projectile->FinishSpawning(Transform);
 	}
 }
@@ -573,7 +575,8 @@ void AHuntWeapon::PlayCaseEject()
 	static const FName EjectVelocityName(TEXT("EjectVelocity"));
 	static const FName LandHandlerName(TEXT("LandHandler"));
 
-	if (!Definition->CaseEject || !Definition->AmmoType->CaseMesh)
+	UStaticMesh* CaseMesh = Attachments->GetAmmoType()->CaseMesh;
+	if (!Definition->CaseEject || !CaseMesh)
 	{
 		return;
 	}
@@ -587,7 +590,7 @@ void AHuntWeapon::PlayCaseEject()
 	}
 
 	MatchEffectRendering(*Case);
-	Case->SetVariableStaticMesh(CaseMeshName, Definition->AmmoType->CaseMesh);
+	Case->SetVariableStaticMesh(CaseMeshName, CaseMesh);
 	Case->SetVariableObject(LandHandlerName, this);
 	// 걷거나 뛰는 중이면 몸의 속도를 더해야 탄피가 뒤로 날아가 보이지 않는다
 	Case->SetVariableVec3(EjectVelocityName, Definition->CaseEjectVelocity + Rotation.UnrotateVector(GetInstigator()->GetVelocity()));
@@ -614,7 +617,7 @@ void AHuntWeapon::ReceiveParticleData_Implementation(const TArray<FBasicParticle
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(HuntCaseLand), true);
 	Params.bReturnPhysicalMaterial = true;
-	const AHuntProjectile* Projectile = Definition->AmmoType->ProjectileClass->GetDefaultObject<AHuntProjectile>();
+	const AHuntProjectile* Projectile = Attachments->GetAmmoType()->ProjectileClass->GetDefaultObject<AHuntProjectile>();
 	for (const FBasicParticleData& Case : Data)
 	{
 		const FVector Location = Case.Position + SimulationPositionOffset;

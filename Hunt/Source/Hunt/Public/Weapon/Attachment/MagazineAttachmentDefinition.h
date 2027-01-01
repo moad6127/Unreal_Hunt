@@ -7,7 +7,7 @@
 #include "MagazineAttachmentDefinition.generated.h"
 
 /**
- * 탄창(필수 부품). 탄창을 바꾸면 한 번에 쏠 수 있는 탄 수가 바뀐다
+ * 탄창(틀 부품). 탄창을 바꾸면 한 번에 쏠 수 있는 탄 수가 바뀐다
  */
 UCLASS()
 class HUNT_API UMagazineAttachmentDefinition : public UAttachmentDefinition

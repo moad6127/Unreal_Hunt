@@ -113,13 +113,13 @@ public:
 	// 1인칭 왼손(hand_l) 방향(월드). 1인칭 왼손 소켓에 회전을 넣은 총·부품만 true (없으면 그립 포즈 애니메이션의 손 방향)
 	bool GetFirstPersonLeftHandGripRotation(FQuat& OutRotation) const;
 
-	// 오른손이 쥐는 지점(Socket_Grip)의 총 메시 공간 위치(권총 손잡이 → 필수 부품 → 총 순서). 손 기준점에 이 지점이 오도록 총을 붙인다. 소켓이 없으면 원점. 부착물을 단 뒤에 읽는다
+	// 오른손이 쥐는 지점(Socket_Grip)의 총 메시 공간 위치(권총 손잡이 → 틀 부품 → 총 순서). 손 기준점에 이 지점이 오도록 총을 붙인다. 소켓이 없으면 원점. 부착물을 단 뒤에 읽는다
 	FVector GetRightHandGripOffset() const;
 
-	// 3인칭 오른손목(hand_r)이 갈 곳(월드). 권총 손잡이 → 필수 부품 → 총 순서로 Socket_RightHand를 찾는다. 없으면 false (애니메이션의 손 그대로)
+	// 3인칭 오른손목(hand_r)이 갈 곳(월드). 권총 손잡이 → 틀 부품 → 총 순서로 Socket_RightHand를 찾는다. 없으면 false (애니메이션의 손 그대로)
 	bool GetRightHandGripTransform(FTransform& OutTransform) const;
 
-	// 대기 자세의 3인칭 오른손목(hand_r) 자리(총 메시 공간). 권총 손잡이 → 필수 부품 → 총 순서로 Socket_RightHand_Relaxed를 찾는다. 없으면 false
+	// 대기 자세의 3인칭 오른손목(hand_r) 자리(총 메시 공간). 권총 손잡이 → 틀 부품 → 총 순서로 Socket_RightHand_Relaxed를 찾는다. 없으면 false
 	// 있으면 대기 동안 대기 애니메이션 손이 총을 쥐고(오른손 IK·방아쇠 손가락 끔) 총이 이 자리 기준으로 손에 붙는다
 	bool GetRightHandRelaxedTransform(FTransform& OutTransform) const;
 
@@ -147,7 +147,7 @@ private:
 	// 1인칭 그립 포즈의 왼손목(hand_l) 위치. 지향사격·조준 그립 포즈가 총 기준 같은 곳을 잡으므로 하나만 둔다
 	static inline const FName FirstPersonLeftHandSocketName = FName(TEXT("Socket_LeftHand_FP"));
 
-	// 이 왼손 소켓이 있는 메시: 손잡이 → 필수 부품(핸드가드) → 총 순서
+	// 이 왼손 소켓이 있는 메시: 손잡이 → 틀 부품(핸드가드) → 총 순서
 	const USceneComponent* GetLeftHandSocketComponent(FName SocketName) const;
 	// FindSocketComponent 순서로 찾은, 이 소켓이 실제로 있는 메시 (어디에도 없으면 nullptr)
 	const USceneComponent* FindExistingSocket(EHuntAttachmentSlot Slot, FName SocketName) const;

@@ -46,6 +46,9 @@ class HUNT_API UWeaponDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display", meta = (ShowOnlyInnerProperties))
+	FHuntDisplayInfo Display;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMesh> Mesh;
 
@@ -53,8 +56,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMesh> SlingMesh;
 
-	// 필수 부품을 다는 순서. 하위 부착물이 필수 부품의 태그·소켓을 쓰므로 총몸부터, 선택 부착물보다 먼저 단다
-	static constexpr EHuntAttachmentSlot RequiredSlotOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
+	// 틀 부품(총의 틀이 되는 총몸·핸드가드·탄창)을 다는 순서. 하위 부착물이 틀 부품의 태그·소켓을 쓰므로 총몸부터, 나머지보다 먼저 단다
+	static constexpr EHuntAttachmentSlot BaseSlotOrder[] = { EHuntAttachmentSlot::Chassis, EHuntAttachmentSlot::Handguard, EHuntAttachmentSlot::Magazine };
+
+	// 틀 부품의 슬롯(위 세 개). 여기 달린 부품의 태그(레일)와 소켓은 다른 부착물이 쓸 수 있다
+	// 총 DA의 필수 부품인지(IsRequiredSlot)와는 다르다: 볼트액션 핸드가드는 총몸에 따라 없을 수도 있다
+	static bool IsBaseSlot(EHuntAttachmentSlot Slot) { return MakeArrayView(BaseSlotOrder).Contains(Slot); }
 
 	// 그 슬롯의 필수 부품(없으면 nullptr). 필수 부품이 있는 슬롯은 비울 수 없다
 	UAttachmentDefinition* GetRequiredPart(EHuntAttachmentSlot Slot) const;
@@ -68,7 +75,7 @@ public:
 	FGameplayTagContainer GrantedTags;
 
 	// 필수 부품: 값을 넣으면 그 슬롯은 필수이고 이 부품을 달고 나온다. 선택 부착물보다 먼저 달리고, 바뀌면 선택 부착물을 다시 검사한다
-	// 슬롯이 있는지는 소켓이 정한다(총 바디나 필수 부품 메시의 Socket_<슬롯>)
+	// 슬롯이 있는지는 소켓이 정한다(총 바디나 틀 부품 메시의 Socket_<슬롯>)
 	UPROPERTY(EditDefaultsOnly, Category = "Attachments|Required Parts", meta = (DisplayName = "Chassis"))
 	TObjectPtr<UChassisAttachmentDefinition> RequiredChassis;
 
@@ -86,9 +93,9 @@ public:
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 
-	// 이 총이 쏘는 총알(DA_Ammo_*). 탄속·반동 배율·발사체는 총알이 정한다
+	// 이 총이 쏠 수 있는 총알(DA_Ammo_*). 첫 항목이 기본이고, 고른 총알은 로드아웃(FHuntWeaponLoadout::Ammo)에 있다. 탄속·반동 배율·발사체는 총알이 정한다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	TObjectPtr<UAmmoDefinition> AmmoType;
+	TArray<TObjectPtr<UAmmoDefinition>> AmmoTypes;
 
 	// 시작 발사 모드. 연발은 방아쇠를 누르는 동안 FireInterval마다 쏜다
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")

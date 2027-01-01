@@ -9,3 +9,8 @@ FGameplayTagContainer UAttachmentDefinition::GetTags() const
 	Tags.AddTag(GetAttachmentSlotTag(Slot));
 	return Tags;
 }
+
+FPrimaryAssetId UAttachmentDefinition::GetPrimaryAssetId() const
+{
+	return HasAnyFlags(RF_ClassDefaultObject) ? FPrimaryAssetId() : FPrimaryAssetId(StaticClass()->GetFName(), GetFName());
+}

@@ -23,6 +23,12 @@ public:
 	// 부착물이 총에 주는 태그: GrantedTags + 종류 태그 Attachment.<Slot>
 	FGameplayTagContainer GetTags() const;
 
+	// 하위 클래스(조준경·탄창 등)도 Asset Manager에서 한 종류(AttachmentDefinition)로 찾는다. 기본은 클래스마다 다른 종류가 된다
+	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display", meta = (ShowOnlyInnerProperties))
+	FHuntDisplayInfo Display;
+
 	// 종류 태그 Attachment.<Slot>을 자동으로 총에 준다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
 	EHuntAttachmentSlot Slot = EHuntAttachmentSlot::Optic;
@@ -31,7 +37,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Tags")
 	FGameplayTagContainer GrantedTags;
 
-	// 총에 모두 있어야 달린다. 총 바디와 필수 부품이 주는 태그만 요구한다(하위 부착물끼리 요구하지 않는다)
+	// 총에 모두 있어야 달린다. 총 바디와 틀 부품이 주는 태그만 요구한다(하위 부착물끼리 요구하지 않는다)
 	UPROPERTY(EditDefaultsOnly, Category = "Tags")
 	FGameplayTagContainer RequiredTags;
 
@@ -39,7 +45,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Tags")
 	FGameplayTagContainer BlockedTags;
 
-	// 필수 부품 메시 중 Socket_<Slot>이 있는 것에, 없으면 총 메시에 붙는다
+	// 틀 부품 메시 중 Socket_<Slot>이 있는 것에, 없으면 총 메시에 붙는다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
 	TObjectPtr<UStaticMesh> Mesh;
 

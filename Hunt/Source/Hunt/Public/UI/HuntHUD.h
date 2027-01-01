@@ -21,6 +21,9 @@ public:
 	// 장착한 총의 크로스헤어. 상하좌우 조각은 실제 탄퍼짐 각도만큼 벌리고, 조준할수록 흐려진다
 	virtual void DrawHUD() override;
 
+	// 평소 화면(크로스헤어·오버레이)을 보이거나 숨긴다. 작업대 화면이 떠 있는 동안 숨긴다
+	void SetGameplayUIVisible(bool bVisible);
+
 protected:
 	// 항상 화면에 띄우는 위젯(상호작용 안내 등 기본 정보). BP_HuntHUD에서 WBP_HuntOverlay를 지정한다
 	UPROPERTY(EditDefaultsOnly, Category = "UI")

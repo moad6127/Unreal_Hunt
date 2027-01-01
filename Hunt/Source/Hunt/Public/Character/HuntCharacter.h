@@ -66,7 +66,7 @@ public:
 	// 지금 로드아웃의 그 슬롯을 이 부착물로 바꾼다. 거부되면(호환 안 됨) 원래대로 두고 false. 다른 부착물이 빠질 수 있다(예: 레일 없는 핸드가드 → 손잡이)
 	bool TryEquipAttachment(UAttachmentDefinition* Attachment);
 
-	// 그 슬롯을 비운다. 필수 슬롯이면 거부하고 false
+	// 그 슬롯을 비운다. 비울 수 없는 슬롯(필수 부품이나 총몸의 기본 부품이 있는 슬롯)이면 그대로 두고 false
 	bool TryRemoveAttachment(EHuntAttachmentSlot Slot);
 
 	// 개발용 콘솔 명령(PIE ~ 콘솔). 경로 예: /Game/Data/Attachments/Optic/DA_Scope_25x56
@@ -76,6 +76,10 @@ public:
 	// 슬롯 이름 예: Optic, Underbarrel
 	UFUNCTION(Exec)
 	void HuntUnequip(const FString& SlotName);
+
+	// 경로 예: /Game/Data/Ammo/DA_Ammo_243
+	UFUNCTION(Exec)
+	void HuntEquipAmmo(const FString& AmmoPath);
 
 	// 총 종류를 출고 상태로 바꾼다. 경로 예: /Game/Data/Weapons/DA_M4
 	UFUNCTION(Exec)
@@ -96,6 +100,10 @@ public:
 	bool IsWeaponHolstered() const { return Stance == EHuntWeaponStance::Holstered; }
 	// 총을 넣거나 꺼내는 동작 중인지
 	bool IsHolsterActionPlaying() const { return WeaponAction == EHuntWeaponAction::Holstering || WeaponAction == EHuntWeaponAction::Drawing; }
+	// 총 동작(재장전·볼트 조작·넣기·꺼내기) 중인지. 이 동안은 로드아웃을 바꿀 수 없다
+	bool IsWeaponActionPlaying() const { return WeaponAction != EHuntWeaponAction::None; }
+	// 작업대를 쓰는 동안 캐릭터와 총 3개를 숨긴다. 총을 넣은 상태는 그대로 둔다
+	void SetAtWorkbench(bool bAtWorkbench);
 	const UWeaponDefinition* GetWeaponDefinition() const;
 	// 지금 쓸 애님 레이어. 넣은 상태면 맨손, 아니면 장착된 총몸의 것(없으면 총 DA의 것)
 	TSubclassOf<UAnimInstance> GetThirdPersonAnimLayers() const;

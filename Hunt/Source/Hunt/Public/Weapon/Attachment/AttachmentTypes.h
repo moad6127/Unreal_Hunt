@@ -9,9 +9,11 @@
 #include "NativeGameplayTags.h"
 #include "AttachmentTypes.generated.h"
 
+class UAmmoDefinition;
 class UAnimSequence;
 class UAnimSequenceBase;
 class UAttachmentDefinition;
+class UTexture2D;
 class UWeaponDefinition;
 
 // 부착 슬롯. 게임 전체에 하나의 목록이고, 총마다 쓸 수 있는 슬롯만 켠다. 소켓 이름은 Socket_<슬롯 이름>,
@@ -29,7 +31,7 @@ enum class EHuntAttachmentSlot : uint8
 	Handguard,
 	// 총몸: 오른손 손잡이·탄창 우물이 있는 몸통(볼트액션의 나무 몸통·섀시, M4의 하부). 손 자세(애님 레이어)와 오른손 기준점을 정한다
 	Chassis,
-	// 권총 손잡이: 총몸 메시의 Socket_PistolGrip에 붙는다. 기본 손잡이는 총몸 DA(DefaultPistolGrip)가 정한다. 손잡이가 몸통과 한 덩어리인 총몸(나무 몸통)은 소켓이 없다
+	// 권총 손잡이: 총몸 메시의 Socket_PistolGrip에 붙는다. 기본 손잡이는 총몸 DA(DefaultParts)가 정한다. 손잡이가 몸통과 한 덩어리인 총몸(나무 몸통)은 소켓이 없다
 	PistolGrip
 };
 
@@ -57,9 +59,30 @@ struct FHuntWeaponLoadout
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TObjectPtr<UWeaponDefinition> Weapon;
 
-	// 슬롯별 부착물(필수 부품 포함). 장착 순서는 필수 부품(총몸 → 핸드가드 → 탄창) 다음 나머지를 넣은 순서
+	// 슬롯별 부착물(필수 부품 포함). 장착 순서는 틀 부품(총몸 → 핸드가드 → 탄창) 다음 나머지를 넣은 순서
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>> Attachments;
+
+	// 고른 총알. 비어 있거나 이 총이 못 쏘는 총알이면 총 DA의 기본 총알(AmmoTypes의 첫 항목)을 쓴다
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TObjectPtr<UAmmoDefinition> Ammo;
+};
+
+// 화면에 보여 줄 이름·설명·그림. 총·부착물·총알 DA가 같이 쓴다
+USTRUCT(BlueprintType)
+struct FHuntDisplayInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
+	FText Name;
+
+	// 한 줄 설명
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
+	FText Description;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
+	TObjectPtr<UTexture2D> Icon;
 };
 
 // 부착물 스탯 배율. 총(UWeaponDefinition) 값에 곱하고, 장착된 부착물끼리도 곱한다. 1 = 변화 없음

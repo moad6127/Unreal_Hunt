@@ -46,6 +46,15 @@ void AHuntHUD::DrawHUD()
 	DrawCrosshairPiece(Definition->CrosshairBottom, Center + FVector2D(0.f, Offset), Opacity);
 }
 
+void AHuntHUD::SetGameplayUIVisible(bool bVisible)
+{
+	bShowHUD = bVisible;
+	if (OverlayWidget)
+	{
+		OverlayWidget->SetVisibility(bVisible ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
 void AHuntHUD::CreateOverlayWidget()
 {
 	if (OverlayWidget || !OverlayWidgetClass || !GetOwningPawn())

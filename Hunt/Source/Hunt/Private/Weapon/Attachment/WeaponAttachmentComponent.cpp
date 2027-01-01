@@ -10,51 +10,82 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 
-bool UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachment)
+void UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachment)
 {
 	const AHuntWeapon* Weapon = GetOwner<AHuntWeapon>();
 	const UWeaponDefinition* WeaponDefinition = Weapon ? Weapon->Definition.Get() : nullptr;
 	if (!Attachment || !WeaponDefinition)
 	{
-		return false;
+		return;
 	}
 
 	FString Reason;
 	if (!CanEquipByTags(Attachment, Reason))
 	{
 		UE_LOG(LogHunt, Warning, TEXT("%s: %s 장착하지 않음"), *Attachment->GetName(), *Reason);
-		return false;
+		return;
 	}
 
-	// 슬롯이 붙는 소켓 이름은 Socket_<슬롯>. 소켓이 어디에도 없으면 그 총에는 이 슬롯이 없다
-	const FName SocketName(*FString::Printf(TEXT("Socket_%s"), *StaticEnum<EHuntAttachmentSlot>()->GetNameStringByValue(static_cast<int64>(Attachment->Slot))));
+	const FName SocketName = GetSlotSocketName(Attachment->Slot);
 	USceneComponent* ParentMesh = FindParentMesh(Attachment, SocketName);
 	if (!ParentMesh)
 	{
 		UE_LOG(LogHunt, Warning, TEXT("%s: %s 소켓이 없어 장착하지 않음"), *Attachment->GetName(), *SocketName.ToString());
-		return false;
+		return;
 	}
 
 	AttachSlotMesh(Attachment, ParentMesh, SocketName);
-	SwapHiddenBone(Attachment);
-	EquippedAttachments.Add(Attachment->Slot, Attachment);
-
-	// 손잡이가 따로인 총몸은 손잡이가 비면 자기 기본 손잡이를 단다(교체는 PistolGrip 부착물로)
-	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(Attachment);
-	if (Chassis && Chassis->DefaultPistolGrip && !EquippedAttachments.Contains(EHuntAttachmentSlot::PistolGrip))
+	// 이 부착물이 대신하는 총 바디의 기본 부품 뼈(예: 탄창 뼈)를 숨긴다
+	if (!Attachment->HiddenBone.IsNone())
 	{
-		EquipAttachment(Chassis->DefaultPistolGrip);
+		Weapon->GetMesh()->HideBoneByName(Attachment->HiddenBone, PBO_None);
 	}
-	return true;
+	EquippedAttachments.Add(Attachment->Slot, Attachment);
+}
+
+bool UWeaponAttachmentComponent::CanEquip(const UAttachmentDefinition* Attachment) const
+{
+	FString Reason;
+	return CanEquipByTags(Attachment, Reason) && FindParentMesh(Attachment, GetSlotSocketName(Attachment->Slot));
+}
+
+bool UWeaponAttachmentComponent::CanEmptySlot(EHuntAttachmentSlot Slot) const
+{
+	return !GetOwner<AHuntWeapon>()->Definition->IsRequiredSlot(Slot) && !FindDefaultPart(Slot);
+}
+
+UAttachmentDefinition* UWeaponAttachmentComponent::FindDefaultPart(EHuntAttachmentSlot Slot) const
+{
+	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(EquippedAttachments.FindRef(EHuntAttachmentSlot::Chassis));
+	if (!Chassis)
+	{
+		return nullptr;
+	}
+	const TObjectPtr<UAttachmentDefinition>* Part = Chassis->DefaultParts.FindByPredicate([Slot](const UAttachmentDefinition* Candidate) { return Candidate && Candidate->Slot == Slot; });
+	return Part ? Part->Get() : nullptr;
+}
+
+void UWeaponAttachmentComponent::EquipDefaultPart(EHuntAttachmentSlot Slot)
+{
+	UAttachmentDefinition* Part = FindDefaultPart(Slot);
+	if (Part && !EquippedAttachments.Contains(Slot))
+	{
+		EquipAttachment(Part);
+	}
+}
+
+FName UWeaponAttachmentComponent::GetSlotSocketName(EHuntAttachmentSlot Slot)
+{
+	return FName(*FString::Printf(TEXT("Socket_%s"), *StaticEnum<EHuntAttachmentSlot>()->GetNameStringByValue(static_cast<int64>(Slot))));
 }
 
 USceneComponent* UWeaponAttachmentComponent::FindParentMesh(const UAttachmentDefinition* Attachment, FName SocketName) const
 {
-	// 필수 부품 메시(예: 총몸의 핸드가드 소켓, 핸드가드의 하부 소켓)에 같은 소켓이 있으면 거기에, 없으면 총 메시에 붙는다.
-	// 필수 부품도 먼저 단 다른 필수 부품에 붙을 수 있다(자기 메시는 제외)
+	// 틀 부품 메시(예: 총몸의 핸드가드 소켓, 핸드가드의 하부 소켓)에 같은 소켓이 있으면 거기에, 없으면 총 메시에 붙는다.
+	// 틀 부품도 먼저 단 다른 틀 부품에 붙을 수 있다(자기 메시는 제외)
 	const AHuntWeapon* Weapon = GetOwner<AHuntWeapon>();
 	USceneComponent* Parent = Weapon->GetMesh();
-	UStaticMeshComponent* PartMesh = FindRequiredPartSocketMesh(SocketName);
+	UStaticMeshComponent* PartMesh = FindBasePartSocketMesh(SocketName);
 	if (PartMesh && PartMesh != AttachmentMeshes.FindRef(Attachment->Slot))
 	{
 		Parent = PartMesh;
@@ -71,7 +102,7 @@ void UWeaponAttachmentComponent::AttachSlotMesh(const UAttachmentDefinition* Att
 		MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		MeshComponent->RegisterComponent();
 	}
-	// 필수 부품이 바뀌면 하위 부착물의 부모 메시도 바뀌므로 장착할 때마다 다시 붙인다
+	// 틀 부품이 바뀌면 하위 부착물의 부모 메시도 바뀌므로 장착할 때마다 다시 붙인다
 	MeshComponent->AttachToComponent(Parent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketName);
 	// 1인칭 팔 총이면 1인칭 렌더, 전신 총이면 내 화면에서 그림자만 남게 총 메시를 따른다
 	MeshComponent->SetFirstPersonPrimitiveType(GetOwner<AHuntWeapon>()->GetMesh()->FirstPersonPrimitiveType);
@@ -80,19 +111,6 @@ void UWeaponAttachmentComponent::AttachSlotMesh(const UAttachmentDefinition* Att
 	MeshComponent->SetStaticMesh(Attachment->Mesh);
 	// 레일 슬롯 소켓은 +Y가 총 앞이다(M4·AR4 모두). AR4 총구 소켓은 축이 달라 총구 부착물은 0으로 둔다
 	MeshComponent->SetRelativeLocation(FVector(0.f, Attachment->MountOffset, 0.f));
-}
-
-void UWeaponAttachmentComponent::SwapHiddenBone(const UAttachmentDefinition* Attachment) const
-{
-	// 같은 슬롯의 이전 부착물이 숨긴 뼈는 다시 보이고, 이 부착물이 정한 기본 부품 뼈(예: 탄창 뼈)를 숨긴다
-	if (const UAttachmentDefinition* Previous = EquippedAttachments.FindRef(Attachment->Slot))
-	{
-		ShowHiddenBone(Previous);
-	}
-	if (!Attachment->HiddenBone.IsNone())
-	{
-		GetOwner<AHuntWeapon>()->GetMesh()->HideBoneByName(Attachment->HiddenBone, PBO_None);
-	}
 }
 
 void UWeaponAttachmentComponent::GatherWeaponTags(TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const
@@ -106,7 +124,7 @@ void UWeaponAttachmentComponent::GatherWeaponTags(TOptional<EHuntAttachmentSlot>
 		{
 			const FGameplayTagContainer PartTags = Pair.Value->GetTags();
 			OutWeaponTags.AppendTags(PartTags);
-			if (WeaponDefinition->IsRequiredSlot(Pair.Key))
+			if (UWeaponDefinition::IsBaseSlot(Pair.Key))
 			{
 				OutBaseTags.AppendTags(PartTags);
 			}
@@ -125,7 +143,7 @@ FGameplayTagContainer UWeaponAttachmentComponent::GetWeaponTags() const
 bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const
 {
 	// 같은 슬롯에서 교체될 부착물은 뺀다.
-	// RequiredTags는 바디·필수 부품 태그로만 판단한다(하위 부착물이 준 태그로 붙으면 장착 순서에 따라 결과가 달라진다)
+	// RequiredTags는 바디·틀 부품 태그로만 판단한다(하위 부착물이 준 태그로 붙으면 장착 순서에 따라 결과가 달라진다)
 	FGameplayTagContainer WeaponTags;
 	FGameplayTagContainer BaseTags;
 	GatherWeaponTags(Attachment->Slot, WeaponTags, BaseTags);
@@ -134,7 +152,7 @@ bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Att
 	{
 		if (!BaseTags.HasTag(Tag))
 		{
-			OutReason = FString::Printf(TEXT("총 바디·필수 부품에 %s 태그가 없어"), *Tag.ToString());
+			OutReason = FString::Printf(TEXT("총 바디·틀 부품에 %s 태그가 없어"), *Tag.ToString());
 			return false;
 		}
 	}
@@ -158,9 +176,13 @@ bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Att
 
 void UWeaponAttachmentComponent::ClearAttachments()
 {
+	USkeletalMeshComponent* WeaponMesh = GetOwner<AHuntWeapon>()->GetMesh();
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
 	{
-		ShowHiddenBone(Pair.Value);
+		if (!Pair.Value->HiddenBone.IsNone())
+		{
+			WeaponMesh->UnHideBoneByName(Pair.Value->HiddenBone);
+		}
 	}
 	EquippedAttachments.Empty();
 	// 메시를 비워 두면 다시 다는 동안 옛 부품 소켓을 부모로 찾지 않는다
@@ -174,18 +196,37 @@ void UWeaponAttachmentComponent::EquipLoadout(const FHuntWeaponLoadout& Loadout)
 {
 	ClearAttachments();
 
-	for (const EHuntAttachmentSlot Slot : UWeaponDefinition::RequiredSlotOrder)
+	AmmoType = Loadout.Ammo;
+	const TArray<TObjectPtr<UAmmoDefinition>>& AmmoTypes = GetOwner<AHuntWeapon>()->Definition->AmmoTypes;
+	if (!AmmoTypes.Contains(AmmoType))
+	{
+		AmmoType = AmmoTypes.IsEmpty() ? nullptr : AmmoTypes[0].Get();
+	}
+
+	for (const EHuntAttachmentSlot Slot : UWeaponDefinition::BaseSlotOrder)
 	{
 		if (UAttachmentDefinition* Part = Loadout.Attachments.FindRef(Slot))
 		{
 			EquipAttachment(Part);
 		}
+		// 핸드가드의 레일이 있어야 하부 장비가 달리므로, 비었으면 나머지를 달기 전에 채운다
+		EquipDefaultPart(Slot);
 	}
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
 	{
-		if (Pair.Value && !MakeArrayView(UWeaponDefinition::RequiredSlotOrder).Contains(Pair.Key))
+		if (Pair.Value && !UWeaponDefinition::IsBaseSlot(Pair.Key))
 		{
 			EquipAttachment(Pair.Value);
+		}
+	}
+	if (const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(EquippedAttachments.FindRef(EHuntAttachmentSlot::Chassis)))
+	{
+		for (const UAttachmentDefinition* Part : Chassis->DefaultParts)
+		{
+			if (Part)
+			{
+				EquipDefaultPart(Part->Slot);
+			}
 		}
 	}
 
@@ -205,20 +246,13 @@ FHuntWeaponLoadout UWeaponAttachmentComponent::MakeLoadout() const
 	FHuntWeaponLoadout Loadout;
 	Loadout.Weapon = GetOwner<AHuntWeapon>()->Definition;
 	Loadout.Attachments = EquippedAttachments;
+	Loadout.Ammo = AmmoType;
 	return Loadout;
-}
-
-void UWeaponAttachmentComponent::ShowHiddenBone(const UAttachmentDefinition* Attachment) const
-{
-	if (!Attachment->HiddenBone.IsNone())
-	{
-		GetOwner<AHuntWeapon>()->GetMesh()->UnHideBoneByName(Attachment->HiddenBone);
-	}
 }
 
 FHuntAttachmentStats UWeaponAttachmentComponent::ComputeFinalStats() const
 {
-	// 필수 부품·하위 부착물이 모두 같은 맵에 슬롯별로 들어 있어 한 번만 돈다
+	// 틀 부품·하위 부착물이 모두 같은 맵에 슬롯별로 들어 있어 한 번만 돈다
 	FHuntAttachmentStats Final;
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
 	{
@@ -228,11 +262,10 @@ FHuntAttachmentStats UWeaponAttachmentComponent::ComputeFinalStats() const
 		Final.Spread *= Stats.Spread;
 		Final.AimDownSightsTime *= Stats.AimDownSightsTime;
 	}
-	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
-	if (WeaponDefinition && WeaponDefinition->AmmoType)
+	if (AmmoType)
 	{
-		Final.VerticalRecoil *= WeaponDefinition->AmmoType->RecoilMultiplier;
-		Final.HorizontalRecoil *= WeaponDefinition->AmmoType->RecoilMultiplier;
+		Final.VerticalRecoil *= AmmoType->RecoilMultiplier;
+		Final.HorizontalRecoil *= AmmoType->RecoilMultiplier;
 	}
 	return Final;
 }
@@ -243,12 +276,11 @@ const UStaticMeshComponent* UWeaponAttachmentComponent::FindAttachmentSocketMesh
 	return MeshComponent && *MeshComponent && (*MeshComponent)->DoesSocketExist(SocketName) ? MeshComponent->Get() : nullptr;
 }
 
-UStaticMeshComponent* UWeaponAttachmentComponent::FindRequiredPartSocketMesh(FName SocketName) const
+UStaticMeshComponent* UWeaponAttachmentComponent::FindBasePartSocketMesh(FName SocketName) const
 {
-	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
 	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UStaticMeshComponent>>& Pair : AttachmentMeshes)
 	{
-		if (WeaponDefinition->IsRequiredSlot(Pair.Key) && Pair.Value->DoesSocketExist(SocketName))
+		if (UWeaponDefinition::IsBaseSlot(Pair.Key) && Pair.Value->DoesSocketExist(SocketName))
 		{
 			return Pair.Value;
 		}
@@ -262,7 +294,7 @@ const USceneComponent* UWeaponAttachmentComponent::FindSocketComponent(EHuntAtta
 	{
 		return SlotMesh;
 	}
-	if (const UStaticMeshComponent* PartMesh = FindRequiredPartSocketMesh(SocketName))
+	if (const UStaticMeshComponent* PartMesh = FindBasePartSocketMesh(SocketName))
 	{
 		return PartMesh;
 	}

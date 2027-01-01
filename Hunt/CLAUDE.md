@@ -31,7 +31,7 @@ $UE = "C:\Program Files\Epic Games\UE_5.8\Engine"
 
 ## Code layout & conventions
 
-- Module: `Source/Hunt` (`Hunt.Build.cs`, deps: Core, CoreUObject, Engine, InputCore, EnhancedInput, GameplayTags, PhysicsCore, Niagara / private: UMG). Targets are `Source/Hunt.Target.cs` (Game) and `Source/HuntEditor.Target.cs` (Editor), both `BuildSettingsVersion.V7` / `EngineIncludeOrderVersion.Unreal5_8`.
+- Module: `Source/Hunt` (`Hunt.Build.cs`, deps: Core, CoreUObject, Engine, InputCore, EnhancedInput, GameplayTags, PhysicsCore, Niagara / private: UMG, Slate, SlateCore). Targets are `Source/Hunt.Target.cs` (Game) and `Source/HuntEditor.Target.cs` (Editor), both `BuildSettingsVersion.V7` / `EngineIncludeOrderVersion.Unreal5_8`.
 - Classes are grouped by feature subfolder, mirrored between `Public/` and `Private/` (e.g. `Public/Character/HuntCharacter.h` ↔ `Private/Character/HuntCharacter.cpp`). Includes use the subfolder path: `#include "Character/HuntCharacter.h"`. Exported classes use `HUNT_API`.
 - One class per header. Attachment code lives in `Weapon/Attachment/` (attachment definitions, `WeaponAttachmentComponent`); enums/structs shared by two or more attachment classes go in `Weapon/Attachment/AttachmentTypes.h`, types used by one class stay in that class's header.
 - **함수·상수 위치 (12-26 결정):** 클래스에는 그 클래스가 쓰는 것만 둔다.
@@ -80,7 +80,7 @@ The project enables the `ModelContextProtocol`, `AllToolsets` and `Terminal` plu
 | 요소 | 역할 | 구현 방식 |
 |---|---|---|
 | `WeaponDefinition` | 총 본체의 기본 스탯·태그, 필수 부품, 출고 부착물 | `UPrimaryDataAsset` |
-| `AmmoDefinition` | 총알의 발사체·탄속·반동 배율. 총 DA의 `AmmoType`에 연결. 낙차와 영점은 모든 총알이 같다(`Docs/AmmoPlan.md`) | `UPrimaryDataAsset` |
+| `AmmoDefinition` | 총알의 발사체·탄속·반동 배율. 총 DA의 `AmmoTypes`(첫 항목이 기본)에 연결하고, 고른 총알은 로드아웃에 있다. 낙차와 영점은 모든 총알이 같다(`Docs/AmmoPlan.md`) | `UPrimaryDataAsset` |
 | `AttachmentDefinition` | 슬롯 종류, 메시, 숨길 바디 뼈, 스탯 배율, 태그 | `UPrimaryDataAsset` |
 | 장착 가능 판단 | 총의 태그에 `RequiredTags`가 모두 있고 `BlockedTags`가 없으면 장착. 태그 정의는 `Config/DefaultGameplayTags.ini` | `GameplayTags` |
 | `WeaponAttachmentComponent` | 장착 상태 관리, 소켓에 메시 부착, 최종 스탯 계산 | C++ `UActorComponent` |

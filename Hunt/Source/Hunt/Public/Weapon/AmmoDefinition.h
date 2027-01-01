@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Weapon/Attachment/AttachmentTypes.h"
 #include "AmmoDefinition.generated.h"
 
 class AHuntProjectile;
@@ -18,6 +19,9 @@ class HUNT_API UAmmoDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display", meta = (ShowOnlyInnerProperties))
+	FHuntDisplayInfo Display;
+
 	// 모든 총알이 같은 발사체 BP(BP_HuntProjectile)를 쓴다. 낙차는 이 BP의 기준 속도·중력이 정한다
 	UPROPERTY(EditDefaultsOnly, Category = "Ammo")
 	TSubclassOf<AHuntProjectile> ProjectileClass;

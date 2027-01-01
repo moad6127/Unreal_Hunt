@@ -9,7 +9,7 @@
 class UAnimInstance;
 
 /**
- * 총몸(필수 부품). 오른손 손잡이가 여기 있어서 손 자세(총 계열 애님 레이어)와 오른손 소켓(Socket_Grip, Socket_RightHand…)을 정한다
+ * 총몸(틀 부품). 오른손 손잡이가 여기 있어서 손 자세(총 계열 애님 레이어)와 오른손 소켓(Socket_Grip, Socket_RightHand…)을 정한다
  */
 UCLASS()
 class HUNT_API UChassisAttachmentDefinition : public UAttachmentDefinition
@@ -30,8 +30,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Animation")
 	TArray<FHuntWeaponActionAnimSet> ActionAnimSets;
 
-	// 손잡이가 따로인 총몸(메시에 Socket_PistolGrip이 있음)의 기본 손잡이. 총몸을 달 때 손잡이가 비어 있으면 단다.
-	// 손잡이가 일체형인 총몸(나무 몸통)은 비운다
+	// 이 총몸이 총 모양을 갖추려면 있어야 하는 부품(권총 손잡이·핸드가드·개머리판 등). 그 슬롯이 비었거나 고른 부품이 이 총몸에 안 맞으면 단다.
+	// 그래서 이 슬롯들은 바꿀 수는 있어도 비울 수 없다. 모두 일체형인 총몸(나무 몸통)은 비운다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
-	TObjectPtr<UAttachmentDefinition> DefaultPistolGrip;
+	TArray<TObjectPtr<UAttachmentDefinition>> DefaultParts;
 };

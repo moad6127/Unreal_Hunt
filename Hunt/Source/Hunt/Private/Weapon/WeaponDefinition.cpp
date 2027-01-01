@@ -14,9 +14,9 @@ EDataValidationResult UWeaponDefinition::IsDataValid(FDataValidationContext& Con
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 	// 비어 있으면 방아쇠를 당겨도 아무 일이 없다
-	if (!AmmoType || !AmmoType->ProjectileClass)
+	if (AmmoTypes.IsEmpty() || AmmoTypes.ContainsByPredicate([](const UAmmoDefinition* Ammo) { return !Ammo || !Ammo->ProjectileClass; }))
 	{
-		Context.AddError(FText::FromString(TEXT("AmmoType(총알)이 비어 있거나 그 총알에 ProjectileClass가 없습니다")));
+		Context.AddError(FText::FromString(TEXT("AmmoTypes(총알)가 비어 있거나, 빈 칸이 있거나, ProjectileClass가 없는 총알이 있습니다")));
 		Result = EDataValidationResult::Invalid;
 	}
 	const UEnum* SlotEnum = StaticEnum<EHuntAttachmentSlot>();
@@ -52,7 +52,7 @@ FHuntWeaponLoadout UWeaponDefinition::MakeDefaultLoadout()
 {
 	FHuntWeaponLoadout Loadout;
 	Loadout.Weapon = this;
-	for (const EHuntAttachmentSlot Slot : RequiredSlotOrder)
+	for (const EHuntAttachmentSlot Slot : BaseSlotOrder)
 	{
 		if (UAttachmentDefinition* Part = GetRequiredPart(Slot))
 		{

@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Weapon/AmmoDefinition.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Weapon/WeaponDefinition.h"
@@ -169,6 +170,9 @@ bool AHuntCharacter::ApplyLoadout(const FHuntWeaponLoadout& NewLoadout)
 	// 개조는 기지(작업대)에서 하고 예비 탄약은 무한이라 바꿀 때마다 채운다
 	EquippedWeapon->Refill();
 	EquippedWeapon->ChamberRound();
+	// 다 쏴서 열린 채 멈춘 노리쇠를 닫는다(애님이 없으면 처음 자세)
+	EquippedWeapon->GetMesh()->SetAnimation(nullptr);
+	BodyWeapon->GetMesh()->SetAnimation(nullptr);
 
 	// 오른손 기준점(Socket_Grip)이 총몸·권총 손잡이에 있을 수 있어 부품을 단 뒤 손 자리를 맞춘다. 전신 총의 대기 손 자리도 여기서 0으로 돌아간다
 	AttachFirstPersonWeapon();
@@ -205,7 +209,7 @@ bool AHuntCharacter::TryEquipAttachment(UAttachmentDefinition* Attachment)
 
 bool AHuntCharacter::TryRemoveAttachment(EHuntAttachmentSlot Slot)
 {
-	if (!Loadout.Weapon || Loadout.Weapon->IsRequiredSlot(Slot))
+	if (!EquippedWeapon || !EquippedWeapon->GetAttachments()->CanEmptySlot(Slot))
 	{
 		return false;
 	}
@@ -224,7 +228,16 @@ void AHuntCharacter::HuntUnequip(const FString& SlotName)
 {
 	const int64 SlotValue = StaticEnum<EHuntAttachmentSlot>()->GetValueByNameString(SlotName);
 	const bool bRemoved = SlotValue != INDEX_NONE && TryRemoveAttachment(static_cast<EHuntAttachmentSlot>(SlotValue));
-	UE_LOG(LogHunt, Display, TEXT("HuntUnequip %s: %s"), *SlotName, bRemoved ? TEXT("뗌") : TEXT("거부(슬롯 이름·필수 슬롯·동작 중 확인)"));
+	UE_LOG(LogHunt, Display, TEXT("HuntUnequip %s: %s"), *SlotName, bRemoved ? TEXT("뗌") : TEXT("거부(슬롯 이름·비울 수 없는 슬롯·동작 중 확인)"));
+}
+
+void AHuntCharacter::HuntEquipAmmo(const FString& AmmoPath)
+{
+	FHuntWeaponLoadout NewLoadout = Loadout;
+	NewLoadout.Ammo = LoadObject<UAmmoDefinition>(nullptr, *AmmoPath);
+	// 못 쏘는 총알을 적용하면 기본 총알로 바뀌므로(EquipLoadout) 먼저 거른다
+	const bool bEquipped = Loadout.Weapon && Loadout.Weapon->AmmoTypes.Contains(NewLoadout.Ammo) && ApplyLoadout(NewLoadout);
+	UE_LOG(LogHunt, Display, TEXT("HuntEquipAmmo %s: %s"), *AmmoPath, bEquipped ? TEXT("장착") : TEXT("거부(경로·총에 맞는 총알·동작 중 확인)"));
 }
 
 void AHuntCharacter::HuntEquipWeapon(const FString& WeaponPath)
@@ -402,8 +415,18 @@ void AHuntCharacter::UpdateWeaponVisibility()
 
 	// 1인칭 팔의 총은 내 캐릭터에서만 보인다. 다른 사람 캐릭터는 전신 손의 총(BodyWeapon)만 보인다
 	// 팔을 숨기면(3인칭 테스트 BP) 붙어 있는 총 액터는 같이 숨겨지지 않으므로 따로 숨긴다
-	EquippedWeapon->SetActorHiddenInGame(!IsLocallyControlled() || FirstPersonArms->bHiddenInGame);
+	// 캐릭터를 숨기면(작업대) 총도 모두 숨긴다
+	EquippedWeapon->SetActorHiddenInGame(IsHidden() || !IsLocallyControlled() || FirstPersonArms->bHiddenInGame);
+	BodyWeapon->SetActorHiddenInGame(IsHidden());
 	LensWeapon->SetActorHiddenInGame(EquippedWeapon->IsHidden() || IsWeaponHolstered());
+}
+
+void AHuntCharacter::SetAtWorkbench(bool bAtWorkbench)
+{
+	// 내린 채 눌러 둔 발사가 작업대에서 나가지 않게 한다
+	bFireAfterRaise = false;
+	SetActorHiddenInGame(bAtWorkbench);
+	UpdateWeaponVisibility();
 }
 
 const UWeaponDefinition* AHuntCharacter::GetWeaponDefinition() const
@@ -552,7 +575,7 @@ void AHuntCharacter::ShowAmmoDebugText() const
 	constexpr int32 AmmoDebugMessageKey = 7101;
 
 	// shortcut: 탄 수를 화면 디버그 글자로 보여 준다, 오버레이 위젯(HUD)에 탄약 표시를 만들면 지운다
-	if (GEngine && EquippedWeapon && !IsWeaponHolstered())
+	if (GEngine && EquippedWeapon && !IsWeaponHolstered() && !IsHidden())
 	{
 		GEngine->AddOnScreenDebugMessage(AmmoDebugMessageKey, 0.f, FColor::White,
 			FString::Printf(TEXT("Ammo %d+%d / %d%s"), EquippedWeapon->GetAmmo(), EquippedWeapon->IsChambered() ? 1 : 0, EquippedWeapon->GetMagazineCapacity(), WeaponAction == EHuntWeaponAction::Reloading ? TEXT("  (Reloading)") : TEXT("")));

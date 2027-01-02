@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Weapon/Attachment/AttachmentDefinition.h"
+#include "Weapon/Attachment/Data/AttachmentDefinition.h"
 #include "ChassisAttachmentDefinition.generated.h"
 
 class UAnimInstance;
@@ -34,4 +34,7 @@ public:
 	// 그래서 이 슬롯들은 바꿀 수는 있어도 비울 수 없다. 모두 일체형인 총몸(나무 몸통)은 비운다
 	UPROPERTY(EditDefaultsOnly, Category = "Attachment")
 	TArray<TObjectPtr<UAttachmentDefinition>> DefaultParts;
+
+	// 기본 부품 중 그 슬롯의 것 (없으면 nullptr)
+	UAttachmentDefinition* FindDefaultPart(EHuntAttachmentSlot InSlot) const;
 };

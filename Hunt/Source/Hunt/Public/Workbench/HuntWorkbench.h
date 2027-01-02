@@ -4,11 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Weapon/Attachment/AttachmentTypes.h"
+#include "Weapon/Data/WeaponTypes.h"
+#include "Weapon/HuntWeapon.h"
 #include "HuntWorkbench.generated.h"
 
 class AHuntCharacter;
-class AHuntWeapon;
 class UCameraComponent;
 class UStaticMeshComponent;
 class UHuntWorkbenchWidget;
@@ -38,12 +38,33 @@ public:
 	// 그 칸에서 지금 고를 수 있는 부착물. nullptr = 비우기(비울 수 있는 칸만)
 	TArray<UAttachmentDefinition*> GetParts(EHuntAttachmentSlot Slot) const;
 
+	// 그 칸의 부착물 중 태그가 모자라 지금 못 다는 것과 모자란 태그. 다른 총 전용 부착물(Weapon.M4 등이 없음)도 들어 있다
+	TMap<UAttachmentDefinition*, FGameplayTagContainer> GetLockedParts(EHuntAttachmentSlot Slot) const;
+
 	// 총을 바꾼다. 전에 작업대에서 만졌던 총이면 그때 구성, 아니면 출고 상태
 	void SelectWeapon(UWeaponDefinition* Weapon);
 
 	// Part가 nullptr이면 그 칸을 비운다
 	void SelectPart(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part);
 	void SelectAmmo(UAmmoDefinition* Ammo);
+
+	// 들어올 때 들고 있던 총과 구성으로 되돌린다
+	void RevertLoadout();
+
+	// 고르기 전에 작업대 총에만 달아 본다. 구성(GetLoadout)과 보는 곳은 바뀌지 않는다
+	void PreviewPart(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part);
+	void PreviewAmmo(UAmmoDefinition* Ammo);
+	void EndPreview();
+
+	// 고른 구성의 수치와, 지금 달아 본 상태의 수치(달아 보는 중이 아니면 둘이 같다)
+	const FHuntWeaponStats& GetStats() const { return Stats; }
+	FHuntWeaponStats GetPreviewStats() const { return BenchWeapon->GetStats(); }
+
+	// 스탯을 막대 대신 숫자 표로 보는지. 화면은 들어올 때마다 새로 만들어지므로 고른 보기를 여기 둔다
+	bool bShowStatDetails = false;
+
+	// PreviewedSlot에 달아 본 것 때문에 다른 칸에서 빠지는 부품. 총몸에 딸린 기본 부품은 총몸과 함께 바뀌는 것이라 뺀다
+	TArray<UAttachmentDefinition*> GetLostParts(EHuntAttachmentSlot PreviewedSlot) const;
 
 	// 그 칸의 부품을 화면 가운데에 크게 본다. 비어 있으면 총 전체를 본다
 	void ViewSlot(TOptional<EHuntAttachmentSlot> Slot);
@@ -120,6 +141,10 @@ private:
 	UFUNCTION()
 	void Enter(AHuntCharacter* Interactor);
 
+	// 지금 구성에서 그 칸만 바꾼 것. Part가 nullptr이면 그 칸을 비운다
+	FHuntWeaponLoadout MakeLoadoutWith(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part) const;
+	FHuntWeaponLoadout MakeLoadoutWith(UAmmoDefinition* Ammo) const;
+
 	// 작업대 총을 이 로드아웃대로 조립하고, 실제로 달린 결과를 Loadout에 둔 뒤 알린다
 	void BuildWeapon(const FHuntWeaponLoadout& NewLoadout);
 	void SpawnWeapon(UWeaponDefinition* Definition);
@@ -160,6 +185,13 @@ private:
 
 	UPROPERTY(Transient)
 	FHuntWeaponLoadout Loadout;
+
+	// Loadout대로 조립한 총의 수치
+	FHuntWeaponStats Stats;
+
+	// 들어올 때의 구성
+	UPROPERTY(Transient)
+	FHuntWeaponLoadout EnteredLoadout;
 
 	// 총마다 마지막 구성. 맵을 나가면 사라진다
 	UPROPERTY(Transient)

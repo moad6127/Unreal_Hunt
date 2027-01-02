@@ -4,11 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Weapon/Attachment/AttachmentDefinition.h"
+#include "Weapon/Attachment/Data/AttachmentDefinition.h"
 #include "WeaponAttachmentComponent.generated.h"
 
 class UAmmoDefinition;
 class UStaticMeshComponent;
+class UWeaponDefinition;
 
 /**
  * 총(AHuntWeapon)의 장착 상태. 장착은 EquipLoadout 하나로만 바꾼다
@@ -28,6 +29,16 @@ public:
 
 	// 지금 구성에 이 부착물을 달 수 있는지(태그와 소켓). 같은 슬롯에 달린 것은 이 부착물로 바뀐다고 본다
 	bool CanEquip(const UAttachmentDefinition* Attachment) const;
+
+	// 이 부착물의 RequiredTags 중 지금 구성에 없는 것. 비어 있으면 태그는 모두 맞다
+	FGameplayTagContainer GetMissingTags(const UAttachmentDefinition* Attachment) const;
+
+	// Equipped가 달린 총의 태그로 RequiredTags·BlockedTags를 검사한다. 거부하면 OutReason에 이유. 총 DA의 출고 구성 검사도 같이 쓴다
+	static bool CanEquipByTags(const UWeaponDefinition& Weapon, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, const UAttachmentDefinition* Attachment, FString& OutReason);
+
+	// 로드아웃의 부품을 장착 순서대로 Equip에 넘긴다: 틀 부품(UWeaponDefinition::BaseSlotOrder) → 나머지 → 끝까지 빈 슬롯은 총몸의 기본 부품
+	// Equip은 달린 부품을 Equipped에 넣는다(거부하면 넣지 않는다). 실제 장착과 총 DA의 출고 구성 검사가 같이 써서 순서가 어긋나지 않는다
+	static void EquipInOrder(const FHuntWeaponLoadout& Loadout, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, TFunctionRef<void(UAttachmentDefinition*)> Equip);
 
 	// 그 슬롯을 비울 수 있는지. 총의 필수 부품이나 총몸의 기본 부품이 있는 슬롯은 비울 수 없다
 	bool CanEmptySlot(EHuntAttachmentSlot Slot) const;
@@ -61,20 +72,17 @@ private:
 	// 총의 태그가 부착물 조건(Required·Blocked)에 맞고 그 슬롯 소켓이 있으면 메시를 붙인다. 슬롯이 비어 있을 때만 부른다. 거부하면 경고 로그만 남긴다
 	void EquipAttachment(UAttachmentDefinition* Attachment);
 
-	// 총몸의 기본 부품(DefaultParts) 중 그 슬롯의 것 (없으면 nullptr)
-	UAttachmentDefinition* FindDefaultPart(EHuntAttachmentSlot Slot) const;
-
-	// 그 슬롯이 비어 있고 총몸의 기본 부품이 있으면 단다
-	void EquipDefaultPart(EHuntAttachmentSlot Slot);
+	// Equipped의 총몸이 주는 기본 부품(DefaultParts) 중 그 슬롯의 것 (없으면 nullptr)
+	static UAttachmentDefinition* FindDefaultPart(const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, EHuntAttachmentSlot Slot);
 
 	// 장착 기록을 비우고 숨긴 뼈를 되돌린다. 메시 컴포넌트는 다시 쓰려고 메시만 비운다(쓰지 않게 된 것은 EquipLoadout 끝에서 지움)
 	void ClearAttachments();
 
-	// 총의 태그로 RequiredTags·BlockedTags를 검사한다. 거부하면 OutReason에 이유
-	bool CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const;
+	// Equipped가 달린 총의 태그를 모은다: OutWeaponTags = 바디 + 장착된 부착물 전체, OutBaseTags = 바디 + 틀 부품(UWeaponDefinition::IsBaseSlot). ExcludedSlot(교체될 슬롯)이 있으면 뺀다
+	static void GatherWeaponTags(const UWeaponDefinition& Weapon, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags);
 
-	// 총의 태그를 모은다: OutWeaponTags = 바디 + 장착된 부착물 전체, OutBaseTags = 바디 + 틀 부품(UWeaponDefinition::IsBaseSlot). ExcludedSlot(교체될 슬롯)이 있으면 뺀다
-	void GatherWeaponTags(TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const;
+	// RequiredTags 중 바디·틀 부품이 주지 않는 것
+	static FGameplayTagContainer FindMissingTags(const UAttachmentDefinition& Attachment, const FGameplayTagContainer& BaseTags);
 
 	// 부착물 메시가 붙을 메시: 그 소켓이 있는 다른 틀 부품 메시 → 총 메시. 소켓이 없으면 nullptr
 	USceneComponent* FindParentMesh(const UAttachmentDefinition* Attachment, FName SocketName) const;

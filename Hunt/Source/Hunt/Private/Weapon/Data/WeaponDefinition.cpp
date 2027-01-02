@@ -1,12 +1,15 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Weapon/WeaponDefinition.h"
-#include "Weapon/AmmoDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
+#include "Weapon/Data/AmmoDefinition.h"
 #include "Weapon/HuntProjectile.h"
-#include "Weapon/Attachment/ChassisAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/ChassisAttachmentDefinition.h"
 #if WITH_EDITOR
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/DataValidation.h"
+#include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #endif
 
 #if WITH_EDITOR
@@ -44,6 +47,25 @@ EDataValidationResult UWeaponDefinition::IsDataValid(FDataValidationContext& Con
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+	// 안 맞는 부품은 게임에서 조용히 빠지므로, 실제 장착과 같은 순서로 태그와 소켓을 미리 본다
+	TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>> Equipped;
+	UWeaponAttachmentComponent::EquipInOrder(const_cast<UWeaponDefinition*>(this)->MakeDefaultLoadout(), Equipped, [this, &Equipped, &Context, &Result](UAttachmentDefinition* Part)
+	{
+		const FName SocketName = UWeaponAttachmentComponent::GetSlotSocketName(Part->Slot);
+		bool bHasSocket = Mesh && Mesh->FindSocket(SocketName);
+		for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Equipped)
+		{
+			bHasSocket |= IsBaseSlot(Pair.Key) && Pair.Value->Mesh && Pair.Value->Mesh->FindSocket(SocketName);
+		}
+		FString Reason = FString::Printf(TEXT("%s 소켓이 없어"), *SocketName.ToString());
+		if (bHasSocket && UWeaponAttachmentComponent::CanEquipByTags(*this, Equipped, Part, Reason))
+		{
+			Equipped.Add(Part->Slot, Part);
+			return;
+		}
+		Context.AddError(FText::FromString(FString::Printf(TEXT("출고 부품 %s: %s 이 총에 달리지 않습니다"), *Part->GetName(), *Reason)));
+		Result = EDataValidationResult::Invalid;
+	});
 	return Result;
 }
 #endif

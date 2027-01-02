@@ -13,6 +13,8 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Attachment_Handguard, "Attachment.Handguard",
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Attachment_Chassis, "Attachment.Chassis", "총몸");
 UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Attachment_PistolGrip, "Attachment.PistolGrip", "권총 손잡이");
 
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_Weapon_Feature_Suppressed, "Weapon.Feature.Suppressed", "소음기 장착 (발사음·동물 AI)");
+
 FGameplayTag GetAttachmentSlotTag(EHuntAttachmentSlot Slot)
 {
 	// default 없이 두어 슬롯을 추가하고 태그를 빠뜨리면 컴파일러 경고가 난다

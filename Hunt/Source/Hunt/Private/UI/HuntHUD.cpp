@@ -4,7 +4,7 @@
 #include "UI/HuntHUD.h"
 #include "Character/HuntCharacter.h"
 #include "Weapon/HuntWeapon.h"
-#include "Weapon/WeaponDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"

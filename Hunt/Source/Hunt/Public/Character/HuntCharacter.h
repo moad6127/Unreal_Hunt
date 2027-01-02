@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "Weapon/Attachment/AttachmentTypes.h"
+#include "Weapon/Data/WeaponTypes.h"
 #include "HuntCharacter.generated.h"
 
 class AHuntWeapon;

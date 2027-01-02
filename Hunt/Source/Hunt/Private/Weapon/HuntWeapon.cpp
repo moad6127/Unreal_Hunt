@@ -4,15 +4,15 @@
 #include "Weapon/HuntWeapon.h"
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
-#include "Character/HuntWeaponMotionComponent.h"
-#include "Weapon/Attachment/ChassisAttachmentDefinition.h"
-#include "Weapon/Attachment/GripAttachmentDefinition.h"
-#include "Weapon/Attachment/MagazineAttachmentDefinition.h"
-#include "Weapon/Attachment/OpticAttachmentDefinition.h"
-#include "Weapon/AmmoDefinition.h"
+#include "Character/Component/HuntWeaponMotionComponent.h"
+#include "Weapon/Attachment/Data/ChassisAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/GripAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/MagazineAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/OpticAttachmentDefinition.h"
+#include "Weapon/Data/AmmoDefinition.h"
 #include "Weapon/HuntProjectile.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
-#include "Weapon/WeaponDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Pawn.h"
@@ -399,6 +399,32 @@ FVector AHuntWeapon::GetAimDirection(const APawn* OwnerPawn, const FVector& Muzz
 const UOpticAttachmentDefinition* AHuntWeapon::GetOptic() const
 {
 	return Cast<UOpticAttachmentDefinition>(Attachments->GetEquippedAttachment(EHuntAttachmentSlot::Optic));
+}
+
+FHuntWeaponStats AHuntWeapon::GetStats() const
+{
+	const FHuntAttachmentStats Multipliers = Attachments->ComputeFinalStats();
+	FHuntWeaponStats Stats;
+	Stats.VerticalRecoil = Definition->VerticalRecoil * Multipliers.VerticalRecoil;
+	Stats.HorizontalRecoil = Definition->HorizontalRecoil * Multipliers.HorizontalRecoil;
+	Stats.Spread = Definition->HipSpread * Multipliers.Spread;
+	Stats.AimDownSightsTime = Definition->AimDownSightsTime * Multipliers.AimDownSightsTime;
+	Stats.MagazineCapacity = GetMagazineCapacity();
+	Stats.ZeroDistance = FFloatInterval(GetZeroDistance(), GetZeroDistance());
+	if (const UOpticAttachmentDefinition* Optic = GetOptic())
+	{
+		Stats.ZeroDistance = FFloatInterval(Optic->ZeroDistance, Optic->MaxZeroDistance);
+		if (!Optic->MagnificationSteps.IsEmpty())
+		{
+			Stats.Magnification = FFloatInterval(Optic->MagnificationSteps[0], Optic->MagnificationSteps.Last());
+		}
+	}
+	if (const UAmmoDefinition* Ammunition = Attachments->GetAmmoType())
+	{
+		Stats.MuzzleSpeed = Ammunition->MuzzleSpeed;
+	}
+	Stats.bSuppressed = Attachments->GetWeaponTags().HasTag(TAG_Weapon_Feature_Suppressed);
+	return Stats;
 }
 
 float AHuntWeapon::GetZeroDistance() const

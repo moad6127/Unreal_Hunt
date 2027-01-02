@@ -12,11 +12,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Interaction/HuntInteractableComponent.h"
 #include "UI/HuntHUD.h"
-#include "UI/HuntWorkbenchWidget.h"
-#include "Weapon/Attachment/AttachmentDefinition.h"
+#include "UI/Workbench/HuntWorkbenchWidget.h"
+#include "Weapon/Attachment/Data/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
-#include "Weapon/HuntWeapon.h"
-#include "Weapon/WeaponDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
 
 AHuntWorkbench::AHuntWorkbench()
 {
@@ -72,6 +71,7 @@ void AHuntWorkbench::Enter(AHuntCharacter* Interactor)
 
 	DragAngles = FVector2D::ZeroVector;
 	BuildWeapon(User->GetLoadout());
+	EnteredLoadout = Loadout;
 	ViewSlot(NullOpt);
 	ViewCenter = TargetViewCenter;
 	ViewZoom = TargetViewZoom;
@@ -141,6 +141,23 @@ TArray<UAttachmentDefinition*> AHuntWorkbench::GetParts(EHuntAttachmentSlot Slot
 	return Parts;
 }
 
+TMap<UAttachmentDefinition*, FGameplayTagContainer> AHuntWorkbench::GetLockedParts(EHuntAttachmentSlot Slot) const
+{
+	TMap<UAttachmentDefinition*, FGameplayTagContainer> LockedParts;
+	for (UAttachmentDefinition* Part : AllParts)
+	{
+		if (Part->Slot == Slot)
+		{
+			const FGameplayTagContainer MissingTags = BenchWeapon->GetAttachments()->GetMissingTags(Part);
+			if (!MissingTags.IsEmpty())
+			{
+				LockedParts.Add(Part, MissingTags);
+			}
+		}
+	}
+	return LockedParts;
+}
+
 void AHuntWorkbench::SelectWeapon(UWeaponDefinition* Weapon)
 {
 	SavedLoadouts.Add(Loadout.Weapon, Loadout);
@@ -151,6 +168,53 @@ void AHuntWorkbench::SelectWeapon(UWeaponDefinition* Weapon)
 
 void AHuntWorkbench::SelectPart(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part)
 {
+	BuildWeapon(MakeLoadoutWith(Slot, Part));
+}
+
+void AHuntWorkbench::SelectAmmo(UAmmoDefinition* Ammo)
+{
+	BuildWeapon(MakeLoadoutWith(Ammo));
+}
+
+void AHuntWorkbench::RevertLoadout()
+{
+	SavedLoadouts.Add(Loadout.Weapon, Loadout);
+	BuildWeapon(EnteredLoadout);
+	ViewSlot(NullOpt);
+}
+
+void AHuntWorkbench::PreviewPart(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part)
+{
+	BenchWeapon->GetAttachments()->EquipLoadout(MakeLoadoutWith(Slot, Part));
+}
+
+void AHuntWorkbench::PreviewAmmo(UAmmoDefinition* Ammo)
+{
+	BenchWeapon->GetAttachments()->EquipLoadout(MakeLoadoutWith(Ammo));
+}
+
+void AHuntWorkbench::EndPreview()
+{
+	BenchWeapon->GetAttachments()->EquipLoadout(Loadout);
+}
+
+TArray<UAttachmentDefinition*> AHuntWorkbench::GetLostParts(EHuntAttachmentSlot PreviewedSlot) const
+{
+	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(Loadout.Attachments.FindRef(EHuntAttachmentSlot::Chassis));
+	TArray<UAttachmentDefinition*> LostParts;
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
+	{
+		const bool bLost = Pair.Key != PreviewedSlot && BenchWeapon->GetAttachments()->GetEquippedAttachment(Pair.Key) != Pair.Value;
+		if (bLost && !(Chassis && Chassis->FindDefaultPart(Pair.Key) == Pair.Value))
+		{
+			LostParts.Add(Pair.Value);
+		}
+	}
+	return LostParts;
+}
+
+FHuntWeaponLoadout AHuntWorkbench::MakeLoadoutWith(EHuntAttachmentSlot Slot, UAttachmentDefinition* Part) const
+{
 	FHuntWeaponLoadout NewLoadout = Loadout;
 	if (Part)
 	{
@@ -160,14 +224,14 @@ void AHuntWorkbench::SelectPart(EHuntAttachmentSlot Slot, UAttachmentDefinition*
 	{
 		NewLoadout.Attachments.Remove(Slot);
 	}
-	BuildWeapon(NewLoadout);
+	return NewLoadout;
 }
 
-void AHuntWorkbench::SelectAmmo(UAmmoDefinition* Ammo)
+FHuntWeaponLoadout AHuntWorkbench::MakeLoadoutWith(UAmmoDefinition* Ammo) const
 {
 	FHuntWeaponLoadout NewLoadout = Loadout;
 	NewLoadout.Ammo = Ammo;
-	BuildWeapon(NewLoadout);
+	return NewLoadout;
 }
 
 void AHuntWorkbench::BuildWeapon(const FHuntWeaponLoadout& NewLoadout)
@@ -178,6 +242,7 @@ void AHuntWorkbench::BuildWeapon(const FHuntWeaponLoadout& NewLoadout)
 	}
 	BenchWeapon->GetAttachments()->EquipLoadout(NewLoadout);
 	Loadout = BenchWeapon->GetAttachments()->MakeLoadout();
+	Stats = BenchWeapon->GetStats();
 	MeasureWeapon();
 	UpdateViewTarget();
 	OnLoadoutChanged.Broadcast();
@@ -309,7 +374,15 @@ void AHuntWorkbench::UpdateViewTarget()
 	{
 		// 빈 칸은 부품이 붙을 자리를 본다
 		const FName SocketName = UWeaponAttachmentComponent::GetSlotSocketName(ViewedSlot.GetValue());
-		const FVector Socket = Attachments->FindSocketComponent(ViewedSlot.GetValue(), SocketName)->GetSocketLocation(SocketName);
+		const USceneComponent* SocketMesh = Attachments->FindSocketComponent(ViewedSlot.GetValue(), SocketName);
+		if (!SocketMesh->DoesSocketExist(SocketName))
+		{
+			// 지금 구성에는 붙을 자리가 없는 칸(레일 없는 핸드가드의 아래 손잡이)은 총 전체를 본다
+			TargetViewCenter = WeaponCenter;
+			TargetViewZoom = 1.f;
+			return;
+		}
+		const FVector Socket = SocketMesh->GetSocketLocation(SocketName);
 		PartBox = FBox::BuildAABB(BenchWeapon->GetActorTransform().InverseTransformPosition(Socket), FVector::ZeroVector);
 	}
 	TargetViewCenter = PartBox.GetCenter();

@@ -1,9 +1,9 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/HuntScopeViewComponent.h"
+#include "Character/Component/HuntScopeViewComponent.h"
 #include "Character/HuntCharacter.h"
-#include "Character/HuntWeaponMotionComponent.h"
+#include "Character/Component/HuntWeaponMotionComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,7 +11,7 @@
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Weapon/HuntWeapon.h"
-#include "Weapon/Attachment/OpticAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/OpticAttachmentDefinition.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 
 void UHuntScopeViewComponent::BeginPlay()

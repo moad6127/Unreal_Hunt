@@ -1,12 +1,12 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/HuntWeaponMotionComponent.h"
+#include "Character/Component/HuntWeaponMotionComponent.h"
 #include "Character/HuntCharacter.h"
 #include "GameFramework/Controller.h"
 #include "HAL/IConsoleManager.h"
 #include "Weapon/HuntWeapon.h"
-#include "Weapon/WeaponDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 
 // 카메라 펀치 켜고 끄기·크기 비교용. 화면 흔들림 옵션을 만들면 그 값으로 쓴다

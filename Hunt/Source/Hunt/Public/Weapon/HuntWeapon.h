@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "NiagaraDataInterfaceExport.h"
-#include "Weapon/Attachment/AttachmentTypes.h"
+#include "Weapon/Data/WeaponTypes.h"
 #include "HuntWeapon.generated.h"
 
 class UAnimInstance;
@@ -16,6 +16,33 @@ class UOpticAttachmentDefinition;
 class USkeletalMeshComponent;
 class UWeaponAttachmentComponent;
 class UWeaponDefinition;
+
+// 총 DA에 지금 달린 부착물과 총알을 모두 반영한 최종 수치
+struct FHuntWeaponStats
+{
+	// 한 발에 조준선이 튀는 각도(도)
+	float VerticalRecoil = 0.f;
+	float HorizontalRecoil = 0.f;
+
+	// 멈춰 서서 지향사격할 때 탄이 퍼지는 각도(도)
+	float Spread = 0.f;
+
+	// 조준하는 데 걸리는 시간(초)
+	float AimDownSightsTime = 0.f;
+
+	int32 MagazineCapacity = 0;
+
+	// 조준경이 없으면 1배
+	FFloatInterval Magnification = FFloatInterval(1.f, 1.f);
+
+	// 맞출 수 있는 영점 거리(m)
+	FFloatInterval ZeroDistance;
+
+	// 탄속(m/s)
+	float MuzzleSpeed = 0.f;
+
+	bool bSuppressed = false;
+};
 
 UCLASS()
 class HUNT_API AHuntWeapon : public AActor, public INiagaraParticleCallbackHandler
@@ -83,6 +110,9 @@ public:
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 	USkeletalMeshComponent* GetSling() const { return Sling; }
 	UWeaponAttachmentComponent* GetAttachments() const { return Attachments; }
+
+	// 지금 구성의 최종 수치. 총을 비교하는 화면(작업대)이 쓴다
+	FHuntWeaponStats GetStats() const;
 
 	// 총몸 슬롯에 달린 총몸 (없으면 nullptr)
 	const UChassisAttachmentDefinition* GetChassis() const;

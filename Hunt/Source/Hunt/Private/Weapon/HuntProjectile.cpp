@@ -11,7 +11,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
-#include "Weapon/AmmoDefinition.h"
+#include "Weapon/Data/AmmoDefinition.h"
 #include "Range/HuntRangeTargetComponent.h"
 
 static TAutoConsoleVariable<bool> CVarHuntProjectileDebug(TEXT("hunt.ProjectileDebug"), false, TEXT("총알 궤적(노란 선)과 명중 자리(빨간 공)를 5초 동안 그린다"));

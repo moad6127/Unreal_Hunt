@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Weapon/Attachment/OpticAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/OpticAttachmentDefinition.h"
 
 float UOpticAttachmentDefinition::GetFieldOfViewAt100m(float Magnification) const
 {

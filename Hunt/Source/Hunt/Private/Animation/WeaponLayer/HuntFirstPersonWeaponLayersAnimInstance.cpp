@@ -1,9 +1,9 @@
-#include "Animation/HuntFirstPersonWeaponLayersAnimInstance.h"
+#include "Animation/WeaponLayer/HuntFirstPersonWeaponLayersAnimInstance.h"
 #include "Animation/HuntFirstPersonAnimInstance.h"
 #include "Character/HuntCharacter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Weapon/HuntWeapon.h"
-#include "Weapon/Attachment/GripAttachmentDefinition.h"
+#include "Weapon/Attachment/Data/GripAttachmentDefinition.h"
 
 void UHuntFirstPersonWeaponLayersAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {

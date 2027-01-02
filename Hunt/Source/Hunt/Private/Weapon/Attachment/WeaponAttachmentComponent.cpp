@@ -3,10 +3,10 @@
 
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
 #include "Hunt/Hunt.h"
-#include "Weapon/AmmoDefinition.h"
+#include "Weapon/Data/AmmoDefinition.h"
 #include "Weapon/HuntWeapon.h"
-#include "Weapon/WeaponDefinition.h"
-#include "Weapon/Attachment/ChassisAttachmentDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
+#include "Weapon/Attachment/Data/ChassisAttachmentDefinition.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -20,7 +20,7 @@ void UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 	}
 
 	FString Reason;
-	if (!CanEquipByTags(Attachment, Reason))
+	if (!CanEquipByTags(*WeaponDefinition, EquippedAttachments, Attachment, Reason))
 	{
 		UE_LOG(LogHunt, Warning, TEXT("%s: %s 장착하지 않음"), *Attachment->GetName(), *Reason);
 		return;
@@ -46,31 +46,56 @@ void UWeaponAttachmentComponent::EquipAttachment(UAttachmentDefinition* Attachme
 bool UWeaponAttachmentComponent::CanEquip(const UAttachmentDefinition* Attachment) const
 {
 	FString Reason;
-	return CanEquipByTags(Attachment, Reason) && FindParentMesh(Attachment, GetSlotSocketName(Attachment->Slot));
+	return CanEquipByTags(*GetOwner<AHuntWeapon>()->Definition, EquippedAttachments, Attachment, Reason) && FindParentMesh(Attachment, GetSlotSocketName(Attachment->Slot));
 }
 
 bool UWeaponAttachmentComponent::CanEmptySlot(EHuntAttachmentSlot Slot) const
 {
-	return !GetOwner<AHuntWeapon>()->Definition->IsRequiredSlot(Slot) && !FindDefaultPart(Slot);
+	return !GetOwner<AHuntWeapon>()->Definition->IsRequiredSlot(Slot) && !FindDefaultPart(EquippedAttachments, Slot);
 }
 
-UAttachmentDefinition* UWeaponAttachmentComponent::FindDefaultPart(EHuntAttachmentSlot Slot) const
+UAttachmentDefinition* UWeaponAttachmentComponent::FindDefaultPart(const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, EHuntAttachmentSlot Slot)
 {
-	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(EquippedAttachments.FindRef(EHuntAttachmentSlot::Chassis));
-	if (!Chassis)
+	const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(Equipped.FindRef(EHuntAttachmentSlot::Chassis));
+	return Chassis ? Chassis->FindDefaultPart(Slot) : nullptr;
+}
+
+void UWeaponAttachmentComponent::EquipInOrder(const FHuntWeaponLoadout& Loadout, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, TFunctionRef<void(UAttachmentDefinition*)> Equip)
+{
+	const auto EquipDefaultPart = [&Equipped, &Equip](EHuntAttachmentSlot Slot)
 	{
-		return nullptr;
+		UAttachmentDefinition* Part = FindDefaultPart(Equipped, Slot);
+		if (Part && !Equipped.Contains(Slot))
+		{
+			Equip(Part);
+		}
+	};
+
+	for (const EHuntAttachmentSlot Slot : UWeaponDefinition::BaseSlotOrder)
+	{
+		if (UAttachmentDefinition* Part = Loadout.Attachments.FindRef(Slot))
+		{
+			Equip(Part);
+		}
+		// 핸드가드의 레일이 있어야 하부 장비가 달리므로, 비었으면 나머지를 달기 전에 채운다
+		EquipDefaultPart(Slot);
 	}
-	const TObjectPtr<UAttachmentDefinition>* Part = Chassis->DefaultParts.FindByPredicate([Slot](const UAttachmentDefinition* Candidate) { return Candidate && Candidate->Slot == Slot; });
-	return Part ? Part->Get() : nullptr;
-}
-
-void UWeaponAttachmentComponent::EquipDefaultPart(EHuntAttachmentSlot Slot)
-{
-	UAttachmentDefinition* Part = FindDefaultPart(Slot);
-	if (Part && !EquippedAttachments.Contains(Slot))
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
 	{
-		EquipAttachment(Part);
+		if (Pair.Value && !UWeaponDefinition::IsBaseSlot(Pair.Key))
+		{
+			Equip(Pair.Value);
+		}
+	}
+	if (const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(Equipped.FindRef(EHuntAttachmentSlot::Chassis)))
+	{
+		for (const UAttachmentDefinition* Part : Chassis->DefaultParts)
+		{
+			if (Part)
+			{
+				EquipDefaultPart(Part->Slot);
+			}
+		}
 	}
 }
 
@@ -113,12 +138,11 @@ void UWeaponAttachmentComponent::AttachSlotMesh(const UAttachmentDefinition* Att
 	MeshComponent->SetRelativeLocation(FVector(0.f, Attachment->MountOffset, 0.f));
 }
 
-void UWeaponAttachmentComponent::GatherWeaponTags(TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags) const
+void UWeaponAttachmentComponent::GatherWeaponTags(const UWeaponDefinition& Weapon, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, TOptional<EHuntAttachmentSlot> ExcludedSlot, FGameplayTagContainer& OutWeaponTags, FGameplayTagContainer& OutBaseTags)
 {
-	const UWeaponDefinition* WeaponDefinition = GetOwner<AHuntWeapon>()->Definition;
-	OutWeaponTags = WeaponDefinition->GrantedTags;
-	OutBaseTags = WeaponDefinition->GrantedTags;
-	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
+	OutWeaponTags = Weapon.GrantedTags;
+	OutBaseTags = Weapon.GrantedTags;
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Equipped)
 	{
 		if (ExcludedSlot != Pair.Key)
 		{
@@ -136,25 +160,44 @@ FGameplayTagContainer UWeaponAttachmentComponent::GetWeaponTags() const
 {
 	FGameplayTagContainer WeaponTags;
 	FGameplayTagContainer BaseTags;
-	GatherWeaponTags(NullOpt, WeaponTags, BaseTags);
+	GatherWeaponTags(*GetOwner<AHuntWeapon>()->Definition, EquippedAttachments, NullOpt, WeaponTags, BaseTags);
 	return WeaponTags;
 }
 
-bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Attachment, FString& OutReason) const
+FGameplayTagContainer UWeaponAttachmentComponent::GetMissingTags(const UAttachmentDefinition* Attachment) const
+{
+	FGameplayTagContainer WeaponTags;
+	FGameplayTagContainer BaseTags;
+	GatherWeaponTags(*GetOwner<AHuntWeapon>()->Definition, EquippedAttachments, Attachment->Slot, WeaponTags, BaseTags);
+	return FindMissingTags(*Attachment, BaseTags);
+}
+
+FGameplayTagContainer UWeaponAttachmentComponent::FindMissingTags(const UAttachmentDefinition& Attachment, const FGameplayTagContainer& BaseTags)
+{
+	FGameplayTagContainer MissingTags;
+	for (const FGameplayTag& Tag : Attachment.RequiredTags)
+	{
+		if (!BaseTags.HasTag(Tag))
+		{
+			MissingTags.AddTag(Tag);
+		}
+	}
+	return MissingTags;
+}
+
+bool UWeaponAttachmentComponent::CanEquipByTags(const UWeaponDefinition& Weapon, const TMap<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Equipped, const UAttachmentDefinition* Attachment, FString& OutReason)
 {
 	// 같은 슬롯에서 교체될 부착물은 뺀다.
 	// RequiredTags는 바디·틀 부품 태그로만 판단한다(하위 부착물이 준 태그로 붙으면 장착 순서에 따라 결과가 달라진다)
 	FGameplayTagContainer WeaponTags;
 	FGameplayTagContainer BaseTags;
-	GatherWeaponTags(Attachment->Slot, WeaponTags, BaseTags);
+	GatherWeaponTags(Weapon, Equipped, Attachment->Slot, WeaponTags, BaseTags);
 
-	for (const FGameplayTag& Tag : Attachment->RequiredTags)
+	const FGameplayTagContainer MissingTags = FindMissingTags(*Attachment, BaseTags);
+	if (!MissingTags.IsEmpty())
 	{
-		if (!BaseTags.HasTag(Tag))
-		{
-			OutReason = FString::Printf(TEXT("총 바디·틀 부품에 %s 태그가 없어"), *Tag.ToString());
-			return false;
-		}
+		OutReason = FString::Printf(TEXT("총 바디·틀 부품에 %s 태그가 없어"), *MissingTags.ToStringSimple());
+		return false;
 	}
 	if (WeaponTags.HasAny(Attachment->BlockedTags))
 	{
@@ -163,7 +206,7 @@ bool UWeaponAttachmentComponent::CanEquipByTags(const UAttachmentDefinition* Att
 	}
 	// 이미 달린 부착물이 이 부착물의 태그를 막는지(양방향)
 	const FGameplayTagContainer NewTags = Attachment->GetTags();
-	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : EquippedAttachments)
+	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Equipped)
 	{
 		if (Pair.Key != Attachment->Slot && NewTags.HasAny(Pair.Value->BlockedTags))
 		{
@@ -203,32 +246,7 @@ void UWeaponAttachmentComponent::EquipLoadout(const FHuntWeaponLoadout& Loadout)
 		AmmoType = AmmoTypes.IsEmpty() ? nullptr : AmmoTypes[0].Get();
 	}
 
-	for (const EHuntAttachmentSlot Slot : UWeaponDefinition::BaseSlotOrder)
-	{
-		if (UAttachmentDefinition* Part = Loadout.Attachments.FindRef(Slot))
-		{
-			EquipAttachment(Part);
-		}
-		// 핸드가드의 레일이 있어야 하부 장비가 달리므로, 비었으면 나머지를 달기 전에 채운다
-		EquipDefaultPart(Slot);
-	}
-	for (const TPair<EHuntAttachmentSlot, TObjectPtr<UAttachmentDefinition>>& Pair : Loadout.Attachments)
-	{
-		if (Pair.Value && !UWeaponDefinition::IsBaseSlot(Pair.Key))
-		{
-			EquipAttachment(Pair.Value);
-		}
-	}
-	if (const UChassisAttachmentDefinition* Chassis = Cast<UChassisAttachmentDefinition>(EquippedAttachments.FindRef(EHuntAttachmentSlot::Chassis)))
-	{
-		for (const UAttachmentDefinition* Part : Chassis->DefaultParts)
-		{
-			if (Part)
-			{
-				EquipDefaultPart(Part->Slot);
-			}
-		}
-	}
+	EquipInOrder(Loadout, EquippedAttachments, [this](UAttachmentDefinition* Part) { EquipAttachment(Part); });
 
 	// 이번에 달리지 않은 슬롯의 메시 컴포넌트는 지운다
 	for (auto It = AttachmentMeshes.CreateIterator(); It; ++It)

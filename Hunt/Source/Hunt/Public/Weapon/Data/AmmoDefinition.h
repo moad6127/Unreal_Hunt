@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "Weapon/Attachment/AttachmentTypes.h"
+#include "Weapon/Data/WeaponTypes.h"
 #include "AmmoDefinition.generated.h"
 
 class AHuntProjectile;

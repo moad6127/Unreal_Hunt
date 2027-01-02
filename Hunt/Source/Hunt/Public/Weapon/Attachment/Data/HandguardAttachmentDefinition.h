@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Weapon/Attachment/AttachmentDefinition.h"
+#include "Weapon/Attachment/Data/AttachmentDefinition.h"
 #include "HandguardAttachmentDefinition.generated.h"
 
 /**

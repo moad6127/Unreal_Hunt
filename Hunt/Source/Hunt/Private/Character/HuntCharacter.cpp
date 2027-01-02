@@ -2,8 +2,8 @@
 
 
 #include "Character/HuntCharacter.h"
-#include "Character/HuntScopeViewComponent.h"
-#include "Character/HuntWeaponMotionComponent.h"
+#include "Character/Component/HuntScopeViewComponent.h"
+#include "Character/Component/HuntWeaponMotionComponent.h"
 #include "Hunt/Hunt.h"
 #include "EnhancedInputComponent.h"
 #include "InputAction.h"
@@ -12,10 +12,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "Weapon/AmmoDefinition.h"
+#include "Weapon/Data/AmmoDefinition.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/Attachment/WeaponAttachmentComponent.h"
-#include "Weapon/WeaponDefinition.h"
+#include "Weapon/Data/WeaponDefinition.h"
 #include "Interaction/HuntInteractableComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"

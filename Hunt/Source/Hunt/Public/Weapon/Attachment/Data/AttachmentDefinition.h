@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
-#include "Weapon/Attachment/AttachmentTypes.h"
+#include "Weapon/Data/WeaponTypes.h"
 #include "AttachmentDefinition.generated.h"
 
 class UNiagaraSystem;

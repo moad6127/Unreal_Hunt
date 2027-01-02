@@ -3,6 +3,8 @@
 
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponActionComponent.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Weapon/HuntWeapon.h"
 #include "Animation/WeaponLayer/HuntWeaponLayersAnimInstance.h"
@@ -42,8 +44,8 @@ void UHuntAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateSprintBlend(DeltaSeconds);
 	UpdateStanceAlphas();
 	UpdateAimTransition();
-	ActionSlotWeight = CalcSlotMontageLocalWeight(AHuntCharacter::ThirdPersonActionSlot);
-	ActionMontageWeight = GetSlotMontageGlobalWeight(AHuntCharacter::ThirdPersonActionSlot);
+	ActionSlotWeight = CalcSlotMontageLocalWeight(UHuntWeaponActionComponent::ThirdPersonActionSlot);
+	ActionMontageWeight = GetSlotMontageGlobalWeight(UHuntWeaponActionComponent::ThirdPersonActionSlot);
 	// 오른손이 먼저: 대기 손 기준으로 총이 붙는 위치를 바꾸므로, 왼손 목표는 그 뒤의 총 위치로 계산해야 한다
 	UpdateRightHandIK();
 	UpdateLeftHandIK();
@@ -565,7 +567,7 @@ void UHuntAnimInstance::UpdateStanceAlphas()
 	if (Character->IsLocallyControlled() && GetSkelMeshComponent()->FirstPersonPrimitiveType == EFirstPersonPrimitiveType::WorldSpaceRepresentation)
 	{
 		// 배율은 총 계열 레이어가 정한다(레이어가 없으면 레이어 부모 기본값)
-		const TSubclassOf<UAnimInstance> LayersClass = Character->GetThirdPersonAnimLayers();
+		const TSubclassOf<UAnimInstance> LayersClass = Character->GetWeaponEquip()->GetThirdPersonAnimLayers();
 		const UHuntWeaponLayersAnimInstance* Layers = LayersClass ? Cast<UHuntWeaponLayersAnimInstance>(LayersClass->GetDefaultObject()) : nullptr;
 		RelaxedAlpha *= (Layers ? Layers : GetDefault<UHuntWeaponLayersAnimInstance>())->GetLocalShadowRelaxedScale();
 	}
@@ -605,7 +607,7 @@ void UHuntAnimInstance::UpdateAimTransition()
 
 const AHuntWeapon* UHuntAnimInstance::GetWeaponInHand() const
 {
-	const AHuntWeapon* Weapon = Character->GetBodyWeapon();
+	const AHuntWeapon* Weapon = Character->GetWeaponEquip()->GetBodyWeapon();
 	// 넣은 총은 전신 메시의 등 소켓에 붙어 있으므로 손이 잡으러 가지 않게 뺀다
 	const bool bInHand = Weapon && !Character->IsWeaponHolstered() && Weapon->GetRootComponent()->GetAttachParent() == GetSkelMeshComponent();
 	return bInHand ? Weapon : nullptr;
@@ -619,7 +621,7 @@ void UHuntAnimInstance::UpdateLeftHandIK()
 	LeftHandIKAlpha = Weapon ? GripAlpha : 0.f;
 	if (Weapon)
 	{
-		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
+		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(UHuntWeaponEquipComponent::WeaponBoneName).InverseTransformPosition(Weapon->GetLeftHandGripLocation(AimAlpha, RelaxedArmsAlpha));
 	}
 
 	const UGripAttachmentDefinition* Grip = Weapon ? Weapon->GetGrip() : nullptr;
@@ -643,13 +645,13 @@ void UHuntAnimInstance::UpdateRightHandIK()
 	FTransform RelaxedHand;
 	if (bRightHand && Weapon->GetRightHandRelaxedTransform(RelaxedHand))
 	{
-		RightHandRelaxedAlpha = FMath::Lerp(RelaxedArmsAlpha, Character->IsHolsterActionPlaying() ? 1.f : 0.f, ActionMontageWeight);
-		Character->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
+		RightHandRelaxedAlpha = FMath::Lerp(RelaxedArmsAlpha, Character->GetWeaponAction()->IsHolsterActionPlaying() ? 1.f : 0.f, ActionMontageWeight);
+		Character->GetWeaponEquip()->SetBodyWeaponRelaxedGrip(RightHandRelaxedAlpha);
 	}
 	RightHandIKAlpha = bRightHand ? (1.f - RightHandRelaxedAlpha) * (1.f - ActionMontageWeight) : 0.f;
 	if (bRightHand)
 	{
-		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(GripTransform.GetLocation());
+		RightHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(UHuntWeaponEquipComponent::WeaponBoneName).InverseTransformPosition(GripTransform.GetLocation());
 		RightHandIKRotation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformRotation(GripTransform.GetRotation()).Rotator();
 	}
 }
@@ -660,7 +662,7 @@ void UHuntAnimInstance::UpdateAimPitch()
 	const FRotator AimRotation = Character->GetController() ? Character->GetControlRotation() : Character->GetBaseAimRotation();
 	// 벽 앞·대기 자세에서는 AO가 꺼지고(AimOffsetAlpha) 이 피치는 시선 애디티브가 쓴다
 	AimPitch = FRotator::NormalizeAxis(AimRotation.Pitch);
-	ActionAimPitch = Character->IsHolsterActionPlaying() ? 0.f : AimPitch;
+	ActionAimPitch = Character->GetWeaponAction()->IsHolsterActionPlaying() ? 0.f : AimPitch;
 }
 
 void UHuntAnimInstance::UpdateTurnInPlace(float DeltaSeconds)

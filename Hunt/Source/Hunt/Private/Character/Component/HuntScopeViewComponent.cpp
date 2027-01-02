@@ -3,6 +3,7 @@
 
 #include "Character/Component/HuntScopeViewComponent.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "Character/Component/HuntWeaponMotionComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -28,7 +29,7 @@ void UHuntScopeViewComponent::BeginPlay()
 void UHuntScopeViewComponent::SetupLensWeapon()
 {
 	const AHuntCharacter* Character = GetOwner<AHuntCharacter>();
-	AHuntWeapon* LensWeapon = Character->GetLensWeapon();
+	AHuntWeapon* LensWeapon = Character->GetWeaponEquip()->GetLensWeapon();
 
 	// 1인칭 총에 붙여 같이 움직인다(앞 렌즈 시점·조준경 축 보정은 UpdateLensWeaponView). 1인칭이 아닌 보통 물체라 세상 FOV로 그려져,
 	// 렌즈로 본 것처럼 배율만큼 확대되고 고배율에서는 총열이 렌즈 원 밖으로 벗어난다
@@ -192,7 +193,7 @@ void UHuntScopeViewComponent::ComputeScopeShadow(const FLinearColor& Lens, float
 void UHuntScopeViewComponent::UpdateLensWeaponView()
 {
 	const AHuntCharacter* Character = GetOwner<AHuntCharacter>();
-	AHuntWeapon* LensWeapon = Character->GetLensWeapon();
+	AHuntWeapon* LensWeapon = Character->GetWeaponEquip()->GetLensWeapon();
 	if (!LensWeapon)
 	{
 		return;

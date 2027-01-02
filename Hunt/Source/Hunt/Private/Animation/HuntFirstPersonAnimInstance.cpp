@@ -4,6 +4,7 @@
 #include "Animation/HuntFirstPersonAnimInstance.h"
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Weapon/HuntWeapon.h"
@@ -71,13 +72,13 @@ void UHuntFirstPersonAnimInstance::UpdateLeftHandIK()
 	if (bLeftHandIK)
 	{
 		// 총이 ik_hand_gun에 붙어 있으므로 이 상대값은 프레임 지연 없이 정확하다
-		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformPosition(GripLocation);
+		LeftHandIKLocation = GetSkelMeshComponent()->GetSocketTransform(UHuntWeaponEquipComponent::WeaponBoneName).InverseTransformPosition(GripLocation);
 	}
 	FQuat GripRotation;
 	LeftHandRotationAlpha = bLeftHandIK && Weapon->GetFirstPersonLeftHandGripRotation(GripRotation) ? 1.f : 0.f;
 	if (LeftHandRotationAlpha > 0.f)
 	{
-		LeftHandIKRotation = GetSkelMeshComponent()->GetSocketTransform(AHuntCharacter::WeaponBoneName).InverseTransformRotation(GripRotation).Rotator();
+		LeftHandIKRotation = GetSkelMeshComponent()->GetSocketTransform(UHuntWeaponEquipComponent::WeaponBoneName).InverseTransformRotation(GripRotation).Rotator();
 	}
 	// 재장전 클립의 커브(Tools/AnimAutomation/left_hand_free_curve.py가 굽기 때 넣음). 몽타주가 섞인 만큼 커브 값도 섞여 들어온다
 	const float GripAlpha = 1.f - FMath::Clamp(GetCurveValue(TEXT("LeftHandFree")), 0.f, 1.f);

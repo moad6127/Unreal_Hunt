@@ -12,14 +12,11 @@ class UCameraComponent;
 class UInputAction;
 class UStaticMeshComponent;
 class UWeaponDefinition;
-class UAnimInstance;
 struct FInputActionValue;
-class UHuntInteractableComponent;
 class UHuntScopeViewComponent;
+class UHuntWeaponActionComponent;
+class UHuntWeaponEquipComponent;
 class UHuntWeaponMotionComponent;
-
-// 바라보는 상호작용 대상이 바뀌면 알린다(없어지면 nullptr). 오버레이 위젯이 안내 문구를 바꾼다
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHuntInteractFocusChangedSignature, UHuntInteractableComponent*, Interactable);
 
 // 총 자세. Relaxed = 총 내림(기본), Ready = 허리 사격 자세, Aiming = 조준, Holstered = 총을 등에 메고 맨손
 enum class EHuntWeaponStance : uint8
@@ -28,19 +25,6 @@ enum class EHuntWeaponStance : uint8
 	Ready,
 	Aiming,
 	Holstered,
-};
-
-// 팔·총이 움직이는 동작. 동시에 둘이 될 수 없다(재장전은 볼트 조작을 끊고 시작)
-// FirePending = 쏜 뒤 볼트 조작을 기다림(조준 유지, 발사 막음), FireAction = 볼트 조작 중(조준 막음), Reloading = 재장전 중(쏘기·조준·질주 막음)
-// Holstering·Drawing = 총을 넣거나 꺼내는 중(쏘기·조준·재장전·질주·다시 넣기 막음). 손에 든 총이 등으로 바뀌는 시점은 자세(Holstered)가 정한다
-enum class EHuntWeaponAction : uint8
-{
-	None,
-	FirePending,
-	FireAction,
-	Reloading,
-	Holstering,
-	Drawing,
 };
 
 UCLASS()
@@ -53,37 +37,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	AHuntWeapon* GetEquippedWeapon() const { return EquippedWeapon; }
-
-	// 지금 총의 개조 상태(실제로 달린 것)
-	const FHuntWeaponLoadout& GetLoadout() const { return Loadout; }
-
-	// 로드아웃대로 총을 조립한다. 시작·개조 모두 이 함수: 총 종류가 다르면 총 3개(1인칭·전신·렌즈 속)를 새로 스폰하고,
-	// 같으면 부착물만 처음부터 다시 단 뒤 손 자리·렌즈 속 총·레티클·애님 레이어를 다시 맞추고 탄을 채운다.
-	// 총 동작(재장전·볼트 조작·넣기·꺼내기) 중이면 바꾸지 않고 false
-	bool ApplyLoadout(const FHuntWeaponLoadout& NewLoadout);
-
-	// 지금 로드아웃의 그 슬롯을 이 부착물로 바꾼다. 거부되면(호환 안 됨) 원래대로 두고 false. 다른 부착물이 빠질 수 있다(예: 레일 없는 핸드가드 → 손잡이)
-	bool TryEquipAttachment(UAttachmentDefinition* Attachment);
-
-	// 그 슬롯을 비운다. 비울 수 없는 슬롯(필수 부품이나 총몸의 기본 부품이 있는 슬롯)이면 그대로 두고 false
-	bool TryRemoveAttachment(EHuntAttachmentSlot Slot);
-
-	// 개발용 콘솔 명령(PIE ~ 콘솔). 경로 예: /Game/Data/Attachments/Optic/DA_Scope_25x56
-	UFUNCTION(Exec)
-	void HuntEquip(const FString& AttachmentPath);
-
-	// 슬롯 이름 예: Optic, Underbarrel
-	UFUNCTION(Exec)
-	void HuntUnequip(const FString& SlotName);
-
-	// 경로 예: /Game/Data/Ammo/DA_Ammo_243
-	UFUNCTION(Exec)
-	void HuntEquipAmmo(const FString& AmmoPath);
-
-	// 총 종류를 출고 상태로 바꾼다. 경로 예: /Game/Data/Weapons/DA_M4
-	UFUNCTION(Exec)
-	void HuntEquipWeapon(const FString& WeaponPath);
+	// 장착 중인 총(1인칭, 발사용). 없으면 nullptr. 나머지 총과 로드아웃은 GetWeaponEquip
+	AHuntWeapon* GetEquippedWeapon() const;
 
 	// 화면 표시용 현재 영점 거리(m). 조준경이 없으면 0(영점 조절 불가, 표시 숨김)
 	UFUNCTION(BlueprintPure, Category = "Weapon")
@@ -92,29 +47,20 @@ public:
 	// 화면 표시용 현재 배율(휠로 맞춘 값). 조준경이 없으면 0(표시 숨김)
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	float GetMagnification() const;
-	AHuntWeapon* GetBodyWeapon() const { return BodyWeapon; }
-	AHuntWeapon* GetLensWeapon() const { return LensWeapon; }
+	UHuntWeaponEquipComponent* GetWeaponEquip() const { return WeaponEquip; }
+	UHuntWeaponActionComponent* GetWeaponAction() const { return WeaponAction; }
 	UHuntWeaponMotionComponent* GetWeaponMotion() const { return WeaponMotion; }
+	UHuntScopeViewComponent* GetScopeView() const { return ScopeView; }
+	USkeletalMeshComponent* GetFirstPersonArms() const { return FirstPersonArms; }
 	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	// 총을 넣은 상태(맨손)인지. 총 액터 3개는 그대로 살아 있다
 	bool IsWeaponHolstered() const { return Stance == EHuntWeaponStance::Holstered; }
-	// 총을 넣거나 꺼내는 동작 중인지
-	bool IsHolsterActionPlaying() const { return WeaponAction == EHuntWeaponAction::Holstering || WeaponAction == EHuntWeaponAction::Drawing; }
-	// 총 동작(재장전·볼트 조작·넣기·꺼내기) 중인지. 이 동안은 로드아웃을 바꿀 수 없다
-	bool IsWeaponActionPlaying() const { return WeaponAction != EHuntWeaponAction::None; }
+	// 총이 손에 있어 조준·재장전 등을 할 수 있는지(넣었거나 넣고 꺼내는 중이면 false)
+	bool IsWeaponInHands() const;
+	EHuntWeaponStance GetStance() const { return Stance; }
 	// 작업대를 쓰는 동안 캐릭터와 총 3개를 숨긴다. 총을 넣은 상태는 그대로 둔다
 	void SetAtWorkbench(bool bAtWorkbench);
 	const UWeaponDefinition* GetWeaponDefinition() const;
-	// 지금 쓸 애님 레이어. 넣은 상태면 맨손, 아니면 장착된 총몸의 것(없으면 총 DA의 것)
-	TSubclassOf<UAnimInstance> GetThirdPersonAnimLayers() const;
-	TSubclassOf<UAnimInstance> GetFirstPersonAnimLayers() const;
-
-	// 전신 총을 손(ik_hand_gun)에 붙이는 자리. 0 = HandGrip_R 기준(허리 사격 손), 1 = 총의 대기 오른손 소켓(Socket_RightHand_Relaxed) 기준
-	// 전신 애님이 매 프레임 대기 오른손 가중치로 부른다
-	void SetBodyWeaponRelaxedGrip(float RelaxedHandAlpha);
-	// 위 자리(ik_hand_gun 기준 총의 상대 트랜스폼)를 계산만 한다
-	FTransform GetBodyWeaponGrip(float RelaxedHandAlpha) const;
-
 	// 조준 블렌드(0 = 지향사격, 1 = 완전 조준). 시작·끝이 부드럽게 감속되는 값이라 카메라와 애님이 같이 쓴다
 	float GetAimBlend() const { return FMath::SmoothStep(0.f, 1.f, AimAlpha); }
 
@@ -139,51 +85,15 @@ public:
 	// 대기 자세로 가야 하는지(가는 중이거나 이미 대기). 하체는 이 값이 바뀌는 순간 총과 함께 출발한다
 	bool WantsRelaxedStance() const;
 
-	UPROPERTY(BlueprintAssignable, Category = "Interact")
-	FHuntInteractFocusChangedSignature OnInteractFocusChanged;
-
-	// 재장전 완료 시점(1인칭 재장전 애님의 AN_ReloadComplete 노티파이: 일반 = 탄창 꽂힘, 빈 탄창 = 멈치 치기)에 탄창을 채운다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void CompleteReload();
-
-	// 장전 시점(1인칭 볼트 조작 애님의 AN_ChamberRound 노티파이: 볼트가 새 탄을 물고 닫힘)에 탄창에서 약실로 한 발 옮긴다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void ChamberRound();
-
-	// 노리쇠가 뒤로 빠져 약실이 열린 시점(볼트 조작 애님의 AN_BoltOpen 노티파이). 장전될 때까지 재장전을 무시한다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void OpenBolt();
-
-	// 노리쇠가 끝까지 물러난 시점(볼트 조작·볼트액션 빈 탄창 재장전 애님의 AN_EjectCase 노티파이). 약실에 남은 탄피를 뺀다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void EjectCase();
-
-	// 넣기·꺼내기 동작에서 총이 등 소켓에 있는 시점(1인칭 클립의 AN_HolsterSwap 노티파이). 내 총·전신 총을 손↔등으로 옮기고 애님 레이어를 같이 바꾼다
-	UFUNCTION(BlueprintCallable, Category = "Weapon")
-	void SwapHolsteredWeapon();
-
-	// 전신 총을 붙인다. 넣은 상태면 등 소켓(Socket_Sling), 아니면 ik_hand_gun. ABP가 ik_hand_gun에 weapon_r을 복사한다(평소엔 손 자리, 손이 총을 놓는 클립은 weapon_r에 총 위치를 구움)
-	void AttachBodyWeapon();
-
-	// 총을 붙이는 뼈(1인칭 팔·전신 공통). 손 IK 목표도 이 뼈 기준으로 계산한다
-	// 1인칭: LPSP 애니메이션은 총을 ik_hand_gun(SOCKET_Weapon)으로 움직이고 손은 그 총을 잡는다
-	static inline const FName WeaponBoneName = FName(TEXT("ik_hand_gun"));
-
-	// 전신 메시(SKM_Manny_Simple)의 등 소켓(spine_05). 넣은 총의 원점이 여기에 오고 +Y가 총열, 모든 총이 같은 자리를 쓴다
-	static inline const FName SlingSocketName = FName(TEXT("Socket_Sling"));
-
-	// 총 동작 애니메이션 슬롯. 애님은 이 슬롯이 섞인 만큼 손 IK를 끈다(손이 총 그립을 떠나 탄창을 잡도록)
-	static inline const FName FirstPersonActionSlot = FName(TEXT("DefaultSlot"));
-	static inline const FName ThirdPersonActionSlot = FName(TEXT("UpperBody"));
-	// 1인칭 발사 동작(볼트 조작) 슬롯. ABP가 왼팔(clavicle_l 아래)은 평소 자세로 두므로 왼손 IK가 그립에 남는다
-	static inline const FName FirstPersonFireActionSlot = FName(TEXT("FireAction"));
-
-	// 총 동작 애니메이션을 1인칭 팔·전신 상체·두 총 메시에 같이 재생한다. 1인칭 팔 애니메이션 길이(초)를 돌려준다(없으면 0)
-	float PlayWeaponActionAnims(const FHuntWeaponActionAnims& Anims, FName FirstPersonSlot = FirstPersonActionSlot);
-
-	// 발사 동작 애니메이션 재생. 팔이 움직이는 동작(볼트 조작)이면 잠시 조준을 유지한 뒤(발사키를 누르고 있으면 뗄 때까지) 조준을 풀고 조작한다.
-	// 끝났을 때 조준 버튼을 누르고 있으면 다시 조준한다. Anims는 총몸 DA나 총 DA의 칸이어야 한다(대기 중 주소를 들고 있음)
-	void PlayFireActionAnims(const FHuntWeaponActionAnims& Anims);
+	// 아래는 총 동작(WeaponAction)이 자세를 바꿀 때 부른다
+	// 준비 자세로 바꾸고 유지 시간을 처음부터 센다
+	void EnterReadyStance();
+	// 조준·준비를 풀고 대기 자세로 둔다. 누르고 있던 조준 버튼은 없던 것으로 한다
+	void EnterRelaxedStance();
+	// 조준 버튼을 누르고 있으면 다시 조준한다
+	void ResumeHeldAim();
+	// 총을 넣은 상태(내 총·전신 총은 등으로, 렌즈 총 숨김, 맨손 애님 레이어)로 바꾸거나 되돌린다
+	void SetWeaponHolstered(bool bHolster);
 
 protected:
 	virtual void BeginPlay() override;
@@ -206,6 +116,14 @@ protected:
 	// 반동·총 킥·흔들림·카메라 펀치
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UHuntWeaponMotionComponent> WeaponMotion;
+
+	// 총 조립(로드아웃, 총 3개 붙이기, 끈, 보이기, 애님 레이어)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UHuntWeaponEquipComponent> WeaponEquip;
+
+	// 총 동작(발사, 볼트 조작, 재장전, 넣기·꺼내기)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UHuntWeaponActionComponent> WeaponAction;
 
 	// 조준경 화면(렌즈·그림자·레티클·배율)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
@@ -236,10 +154,6 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> AimAction;
-
-	// 바라보는 상호작용 대상(UHuntInteractableComponent)을 쓴다
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
-	TObjectPtr<UInputAction> InteractAction;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ReloadAction;
@@ -276,40 +190,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Wall Block", meta = (ClampMin = "0.1"))
 	float WallBlockInterpSpeed = 10.f;
 
-	// 카메라에서 상호작용 대상을 찾는 거리(cm)
-	UPROPERTY(EditDefaultsOnly, Category = "Interact", meta = (ClampMin = "0.0", Units = "cm"))
-	float InteractDistance = 250.f;
-
-	// 장착 중인 총(발사용). 1인칭 팔에 붙고 내 화면에만 보인다. 없으면 맨손
-	UPROPERTY(Transient)
-	TObjectPtr<AHuntWeapon> EquippedWeapon;
-
-	// 전신 손에 든 같은 총. 다른 사람에게 보이고 내 화면에는 그림자만 남는다
-	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Weapon")
-	TObjectPtr<AHuntWeapon> BodyWeapon;
-
-	// 1인칭 총에 겹친 복제 총. 조준경 렌즈 원 안에서만, 세상과 같은 FOV(배율)로 보여 렌즈로 본 총열이 된다. 내 화면에만 보인다
-	UPROPERTY(Transient)
-	TObjectPtr<AHuntWeapon> LensWeapon;
-
-	// 개조 상태의 원본. 총 3개는 이대로 조립한다(ApplyLoadout). 시작할 때 DefaultWeapon의 출고 상태
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Weapon")
-	FHuntWeaponLoadout Loadout;
-
-	// 총을 넣은 동안(맨손) 총 계열 대신 연결하는 애님 레이어
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	TSubclassOf<UAnimInstance> UnarmedThirdPersonLayers;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	TSubclassOf<UAnimInstance> UnarmedFirstPersonLayers;
-
-	// 지금 연결된 애님 레이어(바꿀 때 끊기 위해)
-	UPROPERTY(Transient)
-	TSubclassOf<UAnimInstance> LinkedThirdPersonLayers;
-
-	UPROPERTY(Transient)
-	TSubclassOf<UAnimInstance> LinkedFirstPersonLayers;
-
 private:
 	// 걷기
 	static constexpr float WalkSpeed = 165.f;
@@ -322,8 +202,6 @@ private:
 
 	// 조준을 풀거나 쏜 뒤 준비 자세(총구 앞)를 유지하는 시간(초). 지나면 총을 내린다
 	static constexpr float ReadyHoldTime = 2.f;
-	// 총 동작 애니메이션의 블렌드 인·아웃(초). 재장전이 끊은 볼트 조작이 장전 노티파이에 닿지 않는 조건이 이 값에 달려 있다(ChamberRound)
-	static constexpr float ActionBlendTime = 0.2f;
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -333,32 +211,11 @@ private:
 	void JumpOrStandUp();
 	void StartSprint();
 	void StopSprint();
-	void StartFire();
-	void StopFire();
 	void ToggleFireMode();
-	// 넣기·꺼내기 동작을 시작한다. 다른 동작(재장전·볼트 조작·넣기·꺼내기) 중이면 무시한다
-	void ToggleHolster();
-	// 총을 넣은 상태(내 총·전신 총은 등으로, 렌즈 총 숨김, 맨손 애님 레이어)로 바꾸거나 되돌린다
-	void SetWeaponHolstered(bool bHolster);
-	void FinishHolsterAction();
-	// 총이 손에 있어 조준·재장전 등을 할 수 있는지(넣었거나 넣고 꺼내는 중이면 false)
-	bool IsWeaponInHands() const { return !IsWeaponHolstered() && !IsHolsterActionPlaying(); }
 	void AdjustZero(const FInputActionValue& Value);
 	void AdjustMagnification(const FInputActionValue& Value);
 	void StartAim();
 	void StopAim();
-	// 탄창이 덜 찼으면 볼트 조작을 끊고 바로 재장전 애니메이션을 재생한다. 탄은 완료 노티파이(CompleteReload)에서, 노티파이가 없으면 애님 끝(FinishReload)에서 채운다.
-	// 끝났을 때 약실이 비어 있으면 볼트 조작으로 장전한다(탄창이 가득이고 약실만 비었으면 볼트 조작만)
-	void StartReload();
-	// 볼트 조작을 기다리거나 하는 중이면 끊는다(타이머·상태 정리, 1인칭 발사 동작 슬롯 정지)
-	void CancelFireAction();
-	// 볼트 조작 애님(FireAnims)을 기다림 없이 재생해 장전한다
-	void StartChamberAction();
-	void FinishReload();
-	void StartFireAction();
-	void FinishFireAction();
-	void Interact();
-	void UpdateWeaponVisibility();
 
 	// 생성자에서 컴포넌트 구성
 	void SetupBodyMesh();
@@ -366,16 +223,6 @@ private:
 	void CreateFirstPersonArms();
 	void CreateFirstPersonLegs();
 	void SetupMovement();
-
-	// 있던 총 3개를 지우고 이 종류로 1인칭 팔용(EquippedWeapon)·전신용(BodyWeapon)·렌즈 속(LensWeapon)을 스폰한다(부착물 없이)
-	void SpawnWeapons(UWeaponDefinition* Definition);
-	AHuntWeapon* SpawnWeapon(UWeaponDefinition* Definition);
-	// 1인칭 총을 붙인다. 넣은 상태면 가슴 뼈의 등 자리(전신 Socket_Sling과 같은 값), 아니면 ik_hand_gun
-	void AttachFirstPersonWeapon();
-	// 총을 든 동안의 끈 모양(넣기 끈 애님의 첫 모양)으로 둔다. 넣은 상태면 넣기 끈 애님의 끝 모양
-	void ResetSlings();
-	// 애님 레이어(총몸 → 총 DA, 넣은 상태면 맨손)를 전신·1인칭 팔 애님에 연결한다. 이전에 연결한 레이어가 다르면 먼저 끊는다
-	void LinkWeaponAnimLayers();
 
 	// 이동 속도·걸음 상태
 	void UpdateMovementSpeed(float DeltaSeconds);
@@ -400,16 +247,8 @@ private:
 	void UpdateWallBlock(float DeltaSeconds);
 	// 벽에 막혀 총이 내려가기 시작했는지. 이 동안은 조준과 질주를 할 수 없다
 	bool IsWallBlocked() const { return WallBlockAlpha >= 0.1f; }
-	// 바라보는 상호작용 대상을 FocusedInteractable에 두고, 바뀌면 OnInteractFocusChanged
-	void UpdateInteractFocus();
-	// 카메라 정면 InteractDistance 안에서 처음 맞은 액터의 켜진 상호작용 컴포넌트
-	UHuntInteractableComponent* FindInteractable() const;
 	// 총 자세 전환(준비 유지 시간, 내린 정도)
 	void UpdateStance(float DeltaSeconds);
-	// 준비 자세로 바꾸고 유지 시간을 처음부터 센다
-	void EnterReadyStance();
-	// 내린 채 누른 발사를 총을 다 든 뒤에 쏜다
-	void FireAfterRaise();
 	// 공중 탄퍼짐 비율
 	void UpdateAirSpread(float DeltaSeconds);
 	// 1인칭 팔 (조준 정렬 + 흔들림·킥)
@@ -453,36 +292,14 @@ private:
 	// 준비 자세 남은 시간(초)
 	float ReadyTimeLeft = 0.f;
 
-	// 발사 버튼을 누르고 있는지 / 총을 다 들면 쏠지
-	bool bFireHeld = false;
-	bool bFireAfterRaise = false;
-
-	// 지금 하는 동작. 동작 중에는 준비 자세를 유지한다
-	// shortcut: 복제하지 않는다(다른 플레이어에게 재장전 동작이 안 보임), 멀티 점검 때 탄약과 함께
-	EHuntWeaponAction WeaponAction = EHuntWeaponAction::None;
-	// 빈 탄창 재장전(탄창 0, 약실 빔)인지. 빈 탄창 재장전 애님은 노리쇠 멈춤 풀기까지 하므로 끝나면 바로 장전한다
-	bool bEmptyReload = false;
-
 	// 조준 버튼을 누르고 있는지(볼트 조작이 끝나면 다시 조준할지)
 	bool bAimHeld = false;
-
-	// 볼트 조작 중 약실이 열려 있음(OpenBolt ~ ChamberRound). 이 동안 누른 재장전은 무시한다
-	bool bBoltOpen = false;
-	FTimerHandle FireActionTimer;
-
-	// 쏜 뒤 기다리는 볼트 조작 애님. 타이머가 끝나고 발사키를 떼면 조작을 시작한다
-	const FHuntWeaponActionAnims* PendingFireAnims = nullptr;
-	FTimerHandle FireActionDelayTimer;
 
 	// 머리를 보간으로 따라가는 카메라 위치(캡슐 기준)
 	FVector HeadCameraLocation = FVector::ZeroVector;
 
 	// BP에 정한 팔의 카메라 기준 위치. 조준 정렬은 여기서부터 옮긴다
 	FTransform ArmsBaseTransform = FTransform::Identity;
-
-	// 바라보는 상호작용 대상. 매 틱 UpdateInteractFocus가 정한다
-	UPROPERTY(Transient)
-	TObjectPtr<UHuntInteractableComponent> FocusedInteractable;
 
 	float DefaultFOV = 90.f;
 	// BP 카메라의 First Person Scale(벽 뚫림 방지용). 조준하면 1로 보간한다

@@ -1,6 +1,7 @@
 #include "Animation/WeaponLayer/HuntWeaponLayersAnimInstance.h"
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Weapon/HuntWeapon.h"
 #include "Weapon/Attachment/Data/GripAttachmentDefinition.h"
@@ -37,7 +38,7 @@ void UHuntWeaponLayersAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaS
 void UHuntWeaponLayersAnimInstance::UpdatePoses()
 {
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetOwningActor());
-	const AHuntWeapon* Weapon = Character ? Character->GetBodyWeapon() : nullptr;
+	const AHuntWeapon* Weapon = Character ? Character->GetWeaponEquip()->GetBodyWeapon() : nullptr;
 	const UGripAttachmentDefinition* Grip = Weapon ? Weapon->GetGrip() : nullptr;
 	const bool bGripRelaxed = Grip && Grip->ThirdPersonRelaxedPose;
 	RelaxedPose = bGripRelaxed ? Grip->ThirdPersonRelaxedPose : DefaultRelaxedPose;

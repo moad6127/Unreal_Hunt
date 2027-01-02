@@ -4,6 +4,8 @@
 #include "Workbench/HuntWorkbench.h"
 #include "Camera/CameraComponent.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponActionComponent.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -62,15 +64,15 @@ void AHuntWorkbench::BeginPlay()
 void AHuntWorkbench::Enter(AHuntCharacter* Interactor)
 {
 	APlayerController* PlayerController = Interactor->GetController<APlayerController>();
-	// 총 동작 중에는 나갈 때 로드아웃을 적용할 수 없다(AHuntCharacter::ApplyLoadout)
-	if (User || !PlayerController || !WidgetClass || !Interactor->GetLoadout().Weapon || Interactor->IsWeaponActionPlaying())
+	// 총 동작 중에는 나갈 때 로드아웃을 적용할 수 없다(UHuntWeaponEquipComponent::ApplyLoadout)
+	if (User || !PlayerController || !WidgetClass || !Interactor->GetWeaponEquip()->GetLoadout().Weapon || Interactor->GetWeaponAction()->IsWeaponActionPlaying())
 	{
 		return;
 	}
 	User = Interactor;
 
 	DragAngles = FVector2D::ZeroVector;
-	BuildWeapon(User->GetLoadout());
+	BuildWeapon(User->GetWeaponEquip()->GetLoadout());
 	EnteredLoadout = Loadout;
 	ViewSlot(NullOpt);
 	ViewCenter = TargetViewCenter;
@@ -108,7 +110,7 @@ void AHuntWorkbench::Exit()
 	BenchWeapon = nullptr;
 	SetInUse(false);
 
-	User->ApplyLoadout(Loadout);
+	User->GetWeaponEquip()->ApplyLoadout(Loadout);
 	User->SetAtWorkbench(false);
 
 	APlayerController* PlayerController = User->GetController<APlayerController>();

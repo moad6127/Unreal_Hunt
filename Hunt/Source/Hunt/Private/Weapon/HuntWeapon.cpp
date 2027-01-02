@@ -4,6 +4,8 @@
 #include "Weapon/HuntWeapon.h"
 #include "Animation/HuntAnimInstance.h"
 #include "Character/HuntCharacter.h"
+#include "Character/Component/HuntWeaponActionComponent.h"
+#include "Character/Component/HuntWeaponEquipComponent.h"
 #include "Character/Component/HuntWeaponMotionComponent.h"
 #include "Weapon/Attachment/Data/ChassisAttachmentDefinition.h"
 #include "Weapon/Attachment/Data/GripAttachmentDefinition.h"
@@ -367,7 +369,7 @@ void AHuntWeapon::Shoot()
 	// 1인칭 총의 화염은 렌즈 원 안에서 잘리므로, 조준경으로 볼 때는 렌즈 속 총의 총구에서도 낸다
 	if (Character && !IsHidden() && GetOptic() && Character->GetAimBlend() > 0.f)
 	{
-		Character->GetLensWeapon()->PlayMuzzleFlash();
+		Character->GetWeaponEquip()->GetLensWeapon()->PlayMuzzleFlash();
 	}
 
 	// 탄은 반동 전 조준점으로 나가고, 다음 발부터 올라간 조준선을 따른다
@@ -376,7 +378,7 @@ void AHuntWeapon::Shoot()
 
 	if (Character)
 	{
-		Character->PlayFireActionAnims(GetActionAnims(Ammo > 0 ? &FHuntWeaponActionAnimSet::FireAnims : &FHuntWeaponActionAnimSet::FireEmptyAnims));
+		Character->GetWeaponAction()->PlayFireActionAnims(GetActionAnims(Ammo > 0 ? &FHuntWeaponActionAnimSet::FireAnims : &FHuntWeaponActionAnimSet::FireEmptyAnims));
 	}
 }
 
@@ -657,7 +659,7 @@ void AHuntWeapon::ReceiveParticleData_Implementation(const TArray<FBasicParticle
 AHuntWeapon* AHuntWeapon::GetVisibleWeapon()
 {
 	const AHuntCharacter* Character = Cast<AHuntCharacter>(GetInstigator());
-	return IsHidden() && Character ? Character->GetBodyWeapon() : this;
+	return IsHidden() && Character ? Character->GetWeaponEquip()->GetBodyWeapon() : this;
 }
 
 void AHuntWeapon::PlayDryFireSound()
